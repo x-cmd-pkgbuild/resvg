@@ -49,9 +49,14 @@ select render_svg('<svg .../>');   -- 返回 BLOB（载荷是字节，形状由�
 ### duckdb
 
 ```sql
-.load ./lib/resvg.so
-select render_svg('<svg .../>');
+LOAD './lib/resvg.so';          -- duckdb 1.4 的 CLI 没有 .load 命令
+select render_svg('<svg .../>'); -- 返回 BLOB
 ```
+
+**要加 `-unsigned`**（`duckdb -unsigned`）—— 我们的扩展**没有签名**
+（duckdb 会验扩展末尾的签名；未签名的要显式放行）。
+`.so` 末尾那 512 字节元数据尾（平台串 / 版本 / ABI）是 duckdb 硬要的，
+由 `tools/add_meta.sh` 在链接后追加。
 
 ### python
 

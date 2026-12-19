@@ -78,8 +78,12 @@ else no sqlite "没 sqlite3"; fi
 
 echo "== duckdb =="
 if command -v duckdb >/dev/null 2>&1; then
-    o=$(printf ".load '%s'\nselect hex(substr(render_svg('%s'),1,4));\n" "$SHIM" "$SVG" | duckdb -noheader -list 2>&1 | tail -2 | head -1)
-    case "$o" in 89504E47) ok duckdb "PNG ✓";; *) no duckdb "$o";; esac
+    # duckdb 1.4 的 CLI **没有 .load 命令** ⇒ 用 SQL 的 LOAD
+    # （我们的扩展没签名 ⇒ 要 -unsigned）
+    # 载荷是 bytes ⇒ duckdb 侧是 BLOB ⇒ 用 hex() 整个转（substr 不吃 BLOB）
+    o=$(printf "LOAD '%s';\nselect hex(render_svg('%s'));\n" "$SHIM" "$SVG" \
+        | duckdb -unsigned -noheader -list 2>&1 | tail -2 | head -1)
+    case "$o" in 89504E47*) ok duckdb "PNG ✓";; *) no duckdb "$o";; esac
 else no duckdb "没 duckdb"; fi
 
 echo "== python =="

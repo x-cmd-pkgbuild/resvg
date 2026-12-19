@@ -43,6 +43,16 @@ case "$ZIGTARGET" in
     *)        SOEXT=".so" ;;
 esac
 
+# duckdb 的平台串（**硬匹配**：写在 .so 末尾的元数据尾里）
+case "$ZIGTARGET" in
+    aarch64-linux-gnu)  DUCK_PLATFORM="linux_arm64" ;;
+    x86_64-linux-gnu)   DUCK_PLATFORM="linux_amd64" ;;
+    aarch64-macos)      DUCK_PLATFORM="osx_arm64" ;;
+    x86_64-macos)       DUCK_PLATFORM="osx_amd64" ;;
+    x86_64-windows-gnu) DUCK_PLATFORM="windows_amd64" ;;
+    *)                  DUCK_PLATFORM="" ;;
+esac
+
 # node 的头文件（只要头）—— 版本在**宿主**侧算好
 # （容器里未必有 python3 ⇒ 用 grep 解析，不用 python）
 NODE_VER=$(curl -sSL https://nodejs.org/dist/index.json 2>/dev/null \
@@ -84,14 +94,26 @@ docker run --rm \
             -o /src/out/$NAME'$SOEXT' \\
             /src/glue/$NAME.c /src/shim/runtime/xpkg_runtime.c /tmp/node.o
 
+        # —— duckdb 的 512 字节元数据尾 ——
+        # （必须**链接完再追加**：事后重链会冲掉它；没有它 duckdb 直接拒载）
+        if [ -n '$DUCK_PLATFORM' ]; then
+            sh /src/tools/add_meta.sh /src/out/$NAME'$SOEXT' '$DUCK_PLATFORM' v1.2.0 0.51.0 C_STRUCT
+        fi
+
         # —— lua 桥（**单独的 .so**：lua_* 是未定义符号，别的宿主载不了）——
         # **不需要 lua 头文件** —— 桥里自己声明用到的 lua_*（见 host_lua.c 顶上的说明）
         # ⇒ 交叉编到哪个平台都行，也不需要装 lua-dev
-        mkdir -p /src/out/lua
-        zig cc -shared -fPIC -O2 -target '$ZIGTARGET' $UNDEF $DLFLAGS \\
-            -I /src/shim -I /src/glue \\
-            -o /src/out/lua/$NAME'$SOEXT' \\
-            /src/glue/$NAME'_lua.c' /src/shim/runtime/xpkg_runtime.c
+        # **Windows 例外**：PE 的链接器不接受未定义符号（lua_* 要靠宿主解析）⇒ 不编
+        case '$ZIGTARGET' in
+            *windows*) echo '   （Windows 不编 lua 桥：PE 链接器不许未定义符号）' ;;
+            *)
+                mkdir -p /src/out/lua
+                zig cc -shared -fPIC -O2 -target '$ZIGTARGET' $UNDEF $DLFLAGS \\
+                    -I /src/shim -I /src/glue \\
+                    -o /src/out/lua/$NAME'$SOEXT' \\
+                    /src/glue/$NAME'_lua.c' /src/shim/runtime/xpkg_runtime.c
+                ;;
+        esac
 
         ls -la /src/out /src/out/lua 2>/dev/null || true
         ls -la /src/core/target/$TARGET/release
