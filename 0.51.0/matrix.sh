@@ -43,18 +43,20 @@ echo "$TARGETS" | while IFS='|' read -r RT ZT NAME; do
 
     D="$HERE/dist/$NAME"
     rm -rf "$D"
-    mkdir -p "$D/bin" "$D/lib/lua/5.4"
+    mkdir -p "$D/bin" "$D/lib"
 
     # 上游 CLI（bin/）
     cp "$HERE/sourcecode/target/$RT/release/$CLI" "$D/bin/" 2>/dev/null || true
     cp "$HERE/sourcecode/target/$RT/release/$USVG" "$D/bin/" 2>/dev/null || true
 
-    # 能力层（lib/）
-    # 上游那份库（社区的代码，我们的薄壳要 dlopen 它）
+    # 能力层：公共的 lib/（上游那份库 + 我们的能力实现）+ 各宿主自己的 lib.<宿主>/
     cp "$HERE/sourcecode/target/$RT/release/$UPLIB" "$D/lib/" 2>/dev/null || true
     cp "$HERE/core/target/$RT/release/$CORE" "$D/lib/" 2>/dev/null || true
-    cp "$HERE/out/resvg$SOEXT" "$D/lib/" 2>/dev/null || true
-    cp "$HERE/out/lua/resvg$SOEXT" "$D/lib/lua/5.4/" 2>/dev/null || true
+    for h in bash zsh sqlite duckdb python node lua; do
+        [ -d "$HERE/out/lib.$h" ] || continue
+        mkdir -p "$D/lib.$h"
+        cp -R "$HERE/out/lib.$h/." "$D/lib.$h/" 2>/dev/null || true
+    done
 
     # 包里的说明（跟产物一起发）
     cp "$HERE/README.md" "$D/README.md"

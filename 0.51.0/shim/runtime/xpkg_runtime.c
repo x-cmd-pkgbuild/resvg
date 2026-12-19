@@ -93,9 +93,15 @@ static xpkg_handle_t open_core(const char *cap, const char *base) {
         return NULL;
     }
 
+    /* ① **XPKG_LIB_DIR**（boot.sh 导出的：能力实现与上游那份库都在那儿）——
+     *    入口在 lib.<宿主>/ 里、core 在 lib/ 里 ⇒ 不是祖先 ⇒ 靠这个指过去 */
+    const char *libdir = getenv("XPKG_LIB_DIR");
+    if (libdir && *libdir && try_dir(libdir, base) == 0) return g_lib;
+
+    /* ② 自己旁边（就地运行 / 整棵树一起搬时的兜底） */
     char self[4096];
     if (self_path(self, sizeof self) != 0) {
-        fprintf(stderr, "xpkg: 找不到自己的路径（core 只能靠 XPKG_CORE_PATH）\n");
+        fprintf(stderr, "xpkg: 找不到自己的路径（core 只能靠 XPKG_CORE_PATH 或 XPKG_LIB_DIR）\n");
         return NULL;
     }
     /* **一层层往上**（self 逐轮截短）：
