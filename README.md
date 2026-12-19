@@ -47,7 +47,8 @@ lib/lua/5.4/resvg.so         lua 桥（单独的 .so）
 - ✅ **矩阵**：五个平台 build（macos arm64/x64 · linux arm64/x64 · windows x64）
 - ✅ **发布**：<https://github.com/x-cmd-pkgbuild/resvg/releases/tag/v0.51.1>（每平台一个 tar.xz）
 - ✅ **实测**：macOS arm64 本机 7/8（本机没装 duckdb）；**Linux arm64 容器内 8/8 全过** ✓
-  （含 duckdb）；Linux x64 在 amd64 模拟容器里 7/8 ✓（duckdb 的 CLI 是 arm64 的，没法跑）
+  （含 duckdb）；Linux x64 在 amd64 模拟容器里 7/8 ✓（duckdb 的 CLI 在 qemu 模拟下自己就崩，
+  跟我们的扩展无关；该平台的元数据尾是静态核过的）
 
 ⬜ 还没做完：Windows 只能编不能验（本机没有 Windows 宿主，且 Windows 上不编 lua 桥）；
 macOS x64 没逐宿主验；lua 的 5.1 与 Luau 两档还没验。
