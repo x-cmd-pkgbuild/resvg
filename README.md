@@ -21,8 +21,14 @@
 ## 现状
 
 - ✅ **core**：编出来了，载荷验过（SVG → PNG ✓）
-- ⬜ **shim**：多宿主 .so（bash / zsh / sqlite / duckdb / js / py / lua）
-- ⬜ **矩阵**：~6 个平台 build + 发布
+- ✅ **shim**：多宿主 .so（bash / zsh / sqlite / duckdb / node）+ lua 桥（单独的 .so）
+- ✅ **矩阵**：五个平台 build（macos arm64/x64 · linux arm64/x64 · windows x64）
+- ✅ **发布**：<https://github.com/x-cmd-pkgbuild/resvg/releases/tag/v0.51.0>（每平台一个 tar.xz）
+
+实测（macOS arm64 本机）：**同一份 shim，bash 与 sqlite 都渲染出 PNG** ✓
+
+⬜ 还没做完：lua 桥没进包（容器里装不上 lua 头文件）；五个平台只逐个宿主验了
+macOS arm64 的 bash + sqlite。
 
 ## 相关
 
