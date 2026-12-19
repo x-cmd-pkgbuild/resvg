@@ -1,0 +1,11 @@
+/Users/l/.x-repo/github.com/x-cmd-pkgbuild/resvg/0.51.0/core/target/debug/build/siphasher/9c134954b5217756/out/siphasher-9c134954b5217756.d: /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/lib.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/common.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/sip.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/sip128.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/../README.md
+
+/Users/l/.x-repo/github.com/x-cmd-pkgbuild/resvg/0.51.0/core/target/debug/build/siphasher/9c134954b5217756/out/libsiphasher-9c134954b5217756.rlib: /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/lib.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/common.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/sip.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/sip128.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/../README.md
+
+/Users/l/.x-repo/github.com/x-cmd-pkgbuild/resvg/0.51.0/core/target/debug/build/siphasher/9c134954b5217756/out/libsiphasher-9c134954b5217756.rmeta: /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/lib.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/common.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/sip.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/sip128.rs /Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/../README.md
+
+/Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/lib.rs:
+/Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/common.rs:
+/Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/sip.rs:
+/Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/sip128.rs:
+/Users/l/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.5/src/../README.md:

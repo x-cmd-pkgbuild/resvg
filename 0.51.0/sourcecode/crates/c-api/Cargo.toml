@@ -1,0 +1,37 @@
+[package]
+name = "resvg-capi"
+version = "0.51.0"
+keywords = ["svg", "render", "raster", "c-api"]
+license.workspace = true
+edition = "2024"
+rust-version = "1.89.0"
+workspace = "../.."
+
+[lib]
+name = "resvg"
+path = "lib.rs"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+log = "0.4"
+resvg = { path = "../resvg", default-features = false }
+
+[features]
+default = ["svgz", "text", "system-fonts", "memmap-fonts", "raster-images"]
+# Enables SVGZ decoding
+svgz = ["resvg/svgz"]
+# enables SVG Text support
+# adds around 500KiB to your binary
+text = ["resvg/text", "resvg/fontdb"]
+# enables `text` with system fonts loading
+system-fonts = ["text", "resvg/system-fonts"]
+# enables `text` with font files memmaping for faster loading
+memmap-fonts = ["text", "resvg/memmap-fonts"]
+raster-images = ["resvg/raster-images"]
+capi = []
+
+[package.metadata.capi.header]
+generation = false
+
+[package.metadata.capi.install.include]
+asset = [{ from="resvg.h" }, { from="ResvgQt.h" }]

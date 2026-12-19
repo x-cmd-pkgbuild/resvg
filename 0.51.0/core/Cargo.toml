@@ -1,0 +1,16 @@
+[package]
+name = "resvg-core"
+version = "0.51.0"
+edition = "2021"
+
+# **能力侧**：一份 cdylib，导出 xpkg 的 vtable。
+#   —— core 零宿主依赖（不认识 bash / sqlite / lua …）
+[lib]
+name = "resvg_core"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+
+[dependencies]
+# 上游源码 vendored 在同级的 sourcecode/（不联网、不引 git）
+resvg = { path = "../sourcecode/crates/resvg" }
