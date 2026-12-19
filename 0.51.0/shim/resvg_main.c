@@ -84,7 +84,7 @@ struct builtin_b {
     char *handle;
 };
 XPKG_EXPORT struct builtin_b resvg_struct = {
-    (char*)"resvg", &resvg_fn, 0x01, 0, (char*)"sort lines", 0
+    (char*)"resvg", &resvg_fn, 0x01, 0, (char*)"render svg to png", 0
 };
 XPKG_EXPORT int resvg_builtin_load(char *name){ (void)name; return 1; }
 #endif
@@ -247,7 +247,7 @@ static int py_resolve(void){
     return 0;
 }
 
-static PyObject* py_sort(PyObject *self, PyObject *args){
+static PyObject* py_render_svg(PyObject *self, PyObject *args){
     (void)self;
     if(py_resolve()!=0) return NULL;
     if(load_core()!=0) return NULL;
@@ -262,7 +262,7 @@ static PyObject* py_sort(PyObject *self, PyObject *args){
     if(out) g_free(out,outlen);
     return r;
 }
-static PyMethodDef pymethods[] = { {"sort", py_sort, 0x0001, "sort lines"}, {NULL,NULL,0,NULL} };
+static PyMethodDef pymethods[] = { {"render_svg", py_render_svg, 0x0001, "render svg to png"}, {NULL,NULL,0,NULL} };
 static PyModuleDef pymod = { PyModuleDef_HEAD_INIT, "resvg", NULL, -1, pymethods };
 XPKG_EXPORT PyObject* PyInit_resvg(void){
     if(py_resolve()!=0) return NULL;

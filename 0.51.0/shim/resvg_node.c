@@ -149,9 +149,9 @@ NAPI_MODULE_INIT(){
     if(napi_resolve()!=0) return NULL;
 
     napi_value fn = NULL;
-    if(p_create_function(env, "sort", NAPI_AUTO_LENGTH, node_sort, NULL, &fn)!=napi_ok)
+    if(p_create_function(env, "render_svg", NAPI_AUTO_LENGTH, node_sort, NULL, &fn)!=napi_ok)
         return NULL;
-    if(p_set_named_property(env, exports, "sort", fn)!=napi_ok) return NULL;
+    if(p_set_named_property(env, exports, "render_svg", fn)!=napi_ok) return NULL;
 
     /* 顺便暴露一个 version 字段，方便宿主侧自检 */
     if(p_create_string_utf8(env, "1", 1, &fn)==napi_ok)
