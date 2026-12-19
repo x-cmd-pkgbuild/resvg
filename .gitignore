@@ -1,0 +1,6 @@
+# 构建产物（编出来的，不进仓）
+/0.51.0/out/
+/0.51.0/dist/
+/0.51.0/pkg/
+/0.51.0/core/target/
+/0.51.0/sourcecode/target/
