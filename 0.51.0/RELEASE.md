@@ -22,17 +22,19 @@
 
 ## 实测（逐宿主）
 
-| 宿主 | macOS arm64 | Linux arm64 |
-|---|---|---|
-| 命令行（上游自己的） | ✓ PNG 92 字节 | ✓ |
-| bash | ✓ | ✓ |
-| zsh | ✓ | ✓ |
-| sqlite | ✓ blob | ✓ |
-| duckdb | ⬜ 本机没装 duckdb | ✓ |
-| python | ✓ bytes | ✓ |
-| node | ✓ **Buffer** | ✓ **Buffer** |
-| lua | ✓（lua 5.5） | ✓（lua 5.4） |
-| | **7/8**（缺 duckdb） | **8/8 全过** |
+| 宿主 | macOS arm64 | Linux arm64 | Linux x64 |
+|---|---|---|---|
+| 命令行（上游自己的） | ✓ PNG 92 字节 | ✓ | ✓ |
+| bash | ✓ | ✓ | ✓ |
+| zsh | ✓ | ✓ | ✓ |
+| sqlite | ✓ blob | ✓ | ✓ |
+| duckdb | ⬜ 本机没装 duckdb | ✓ | ⬜ 见下 |
+| python | ✓ bytes | ✓ | ✓ |
+| node | ✓ **Buffer** | ✓ **Buffer** | ✓ **Buffer** |
+| lua | ✓（lua 5.5） | ✓（lua 5.4） | ✓（lua 5.4） |
+| | **7/8** | **8/8 全过** | **7/8** |
+
+（Linux x64 是在 amd64 模拟容器里验的 —— 机器是 arm64。）
 
 **都不设环境变量** —— shim 自己找到 core。
 **duckdb 要 `LOAD '<路径>'` 与 `duckdb -unsigned`**（1.4 的 CLI 没有 `.load` 命令；扩展没签名）。
@@ -70,4 +72,5 @@ duckdb -unsigned -c "LOAD './lib/resvg.so'; select render_svg('<svg .../>');"   
 - **Windows 只能编、不能验** —— 本机没有 Windows 宿主；**Windows 上不编 lua 桥**
   （PE 的链接器不接受未定义符号，lua_* 要靠宿主解析）。
 - **lua 5.1 与 Luau 两档没验**（5.3/5.4/5.5 验过）。
-- **macOS x64 / Linux x64 没逐宿主验**（只编出来了）。
+- **Linux x64 的 duckdb 没验**（下载到的 duckdb CLI 是 arm64 的，x86 跑不了）。
+- **macOS x64 没逐宿主验**（只编出来了）。
