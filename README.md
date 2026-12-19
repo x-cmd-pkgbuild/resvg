@@ -45,11 +45,12 @@ lib/lua/5.4/resvg.so         lua 桥（单独的 .so）
 - ✅ **runtime**：每宿主一份模板 + 一份通用 runtime；载荷按声明呈现
   （node 给 **Buffer**、sqlite 给 **blob**、python 给 bytes）
 - ✅ **矩阵**：五个平台 build（macos arm64/x64 · linux arm64/x64 · windows x64）
+- ✅ **发布**：<https://github.com/x-cmd-pkgbuild/resvg/releases/tag/v0.51.1>（每平台一个 tar.xz）
 - ✅ **实测**（macOS arm64 本机）：cli / bash / zsh / sqlite / python / node / lua 全过 ✓
   （Linux arm64 容器内同样七个宿主全过 ✓）
 
-⬜ 还没做完：Windows 只能编不能验（本机没有 Windows 宿主）；
-lua 的 5.1 与 Luau 两档还没验；duckdb 的 BLOB 返回还没实测。
+⬜ 还没做完：Windows 只能编不能验（本机没有 Windows 宿主，且 Windows 上不编 lua 桥）；
+macOS x64 / Linux x64 没逐宿主验；lua 的 5.1 与 Luau 两档还没验。
 
 ## 相关
 
