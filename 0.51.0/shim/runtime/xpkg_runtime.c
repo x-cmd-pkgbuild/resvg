@@ -14,8 +14,12 @@
 
 #if defined(_WIN32)
 #  include <windows.h>
+#  include <io.h>          /* _access */
+#  define xpkg_access _access
 #else
 #  include <dlfcn.h>
+#  include <unistd.h>      /* access */
+#  define xpkg_access access
 #endif
 
 static xpkg_handle_t   g_lib;
@@ -62,14 +66,16 @@ static int self_path(char *out, size_t n) {
 static int try_dir(const char *dir, const char *base) {
     static const char *exts[] = { ".so", ".dylib", ".dll" };
     for (size_t e = 0; e < sizeof exts / sizeof exts[0]; e++) {
-        const char *pfx = (strcmp(exts[e], ".dll") == 0) ? "" : "lib";
-        char cand[4096];
-        snprintf(cand, sizeof cand, "%s/%s%s%s", dir, pfx, base, exts[e]);
-        xpkg_handle_t h = XPKG_DLOPEN(cand);
-        if (h) {
-            g_lib = h;
-            snprintf(g_core_path, sizeof g_core_path, "%s", cand);
-            return 0;
+        /* 两种前缀都试：lib<base>.<ext>（cargo 的规矩）与 <base>.<ext> */
+        for (int pfx = 0; pfx < 2; pfx++) {
+            char cand[4096];
+            snprintf(cand, sizeof cand, "%s/%s%s%s", dir, pfx ? "lib" : "", base, exts[e]);
+            xpkg_handle_t h = XPKG_DLOPEN(cand);
+            if (h) {
+                g_lib = h;
+                snprintf(g_core_path, sizeof g_core_path, "%s", cand);
+                return 0;
+            }
         }
     }
     return -1;
@@ -113,12 +119,83 @@ static xpkg_handle_t open_core(const char *cap, const char *base) {
     return NULL;
 }
 
+/* ——— 上游那份库：找它 ———
+ *
+ * **谁找**：runtime（入口那一侧）⇒ 找到后把**路径**交给 core
+ * （core 自己去 dlopen 它 —— 这样 core 里不写任何查找逻辑）。
+ */
+
+/* 构建时给的文件名（各平台不同）：libresvg.so / libresvg.dylib / resvg.<版本>.dll
+ * —— 由构建生成 out/xpkg_upstream.h（避免 -D 传字符串时那堆引号地狱） */
+#if defined(__has_include)
+#  if __has_include("xpkg_upstream.h")
+#    include "xpkg_upstream.h"
+#  endif
+#endif
+#ifndef XPKG_UPSTREAM_LIB_NAME
+#define XPKG_UPSTREAM_LIB_NAME "libresvg.so"
+#endif
+
+static char g_upstream_path[4096];
+
+static int try_upstream_in(const char *dir) {
+    const char *names[] = {XPKG_UPSTREAM_LIB_NAME, "libresvg.so", "libresvg.dylib",
+                           "resvg.dll"};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        char cand[4096];
+        snprintf(cand, sizeof cand, "%s/%s", dir, names[i]);
+        if (xpkg_access(cand, R_OK) == 0) {
+            snprintf(g_upstream_path, sizeof g_upstream_path, "%s", cand);
+            return 0;
+        }
+    }
+    return -1;
+}
+
+const char *xpkg_rt_find_upstream(void) {
+    /* ① 环境变量指死的目录（boot.sh 导出的 XPKG_LIB_DIR） */
+    const char *env = getenv("XPKG_LIB_DIR");
+    if (env && *env && try_upstream_in(env) == 0) return g_upstream_path;
+
+    /* ② 自己旁边（就地运行 / 整棵树一起搬） */
+    char self[4096];
+    if (self_path(self, sizeof self) == 0) {
+        for (int up = 0; up < 3; up++) {
+            char *slash = strrchr(self, '/');
+#if defined(_WIN32)
+            char *bslash = strrchr(self, '\\');
+            if (bslash && (!slash || bslash > slash)) slash = bslash;
+#endif
+            if (!slash) break;
+            *slash = 0;
+            if (try_upstream_in(self) == 0) return g_upstream_path;
+        }
+    }
+    return NULL;
+}
+
 /* ——— 公开接口 ——— */
 
 int xpkg_rt_load(const char *cap, const char *core_base) {
     if (g_lib) return 0;
     g_lib = open_core(cap, core_base);
     if (!g_lib) return -1;
+
+    /* **上游那份库**：找到就把它绑给 core（core 自己 dlopen）——
+     * 没有这个符号的 core（不依赖上游的）就跳过 */
+    int (*bind)(const char *) = (int (*)(const char *))XPKG_DLSYM(g_lib, "xpkg_core_bind");
+    if (bind) {
+        const char *up = xpkg_rt_find_upstream();
+        if (!up) {
+            fprintf(stderr, "xpkg: 找不到上游那份库（%s）—— 设 XPKG_LIB_DIR 或把它放在旁边\n",
+                    XPKG_UPSTREAM_LIB_NAME);
+            return -8;
+        }
+        if (bind(up) != 0) {
+            fprintf(stderr, "xpkg: 绑定上游那份库失败（%s）\n", up);
+            return -9;
+        }
+    }
 
     int (*init)(uint32_t, xpkg_vtable *) =
         (int (*)(uint32_t, xpkg_vtable *))XPKG_DLSYM(g_lib, "xpkg_core_init");

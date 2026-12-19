@@ -27,6 +27,11 @@ int xpkg_rt_call(const char *slot, const char *in, size_t n, char **out, size_t 
 /** 释放 core 给的缓冲区（core 的 free_buf）。 */
 void xpkg_rt_free(char *p, size_t n);
 
+/** 找到**上游那份库**（返回路径；找不到返回 NULL）。
+ *  顺序：XPKG_LIB_DIR（env）→ 自己旁边 → 往上一两层。
+ *  候选文件名由构建时给的 XPKG_UPSTREAM_LIB_NAME 决定（各平台不同）。 */
+const char *xpkg_rt_find_upstream(void);
+
 /** 能力名（从描述符里读）。 */
 const char *xpkg_rt_cap(void);
 

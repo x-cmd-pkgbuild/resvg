@@ -43,6 +43,13 @@ case "$ZIGTARGET" in
     *)        SOEXT=".so" ;;
 esac
 
+# **上游那份库的文件名**（runtime 靠它找；core 自己 dlopen 它）
+case "$ZIGTARGET" in
+    *darwin*|*macos*) UPSTREAM_LIB="libresvg.dylib" ;;
+    *windows*)       UPSTREAM_LIB="resvg.dll" ;;
+    *)               UPSTREAM_LIB="libresvg.so" ;;
+esac
+
 # duckdb 的平台串（**硬匹配**：写在 .so 末尾的元数据尾里）
 case "$ZIGTARGET" in
     aarch64-linux-gnu)  DUCK_PLATFORM="linux_arm64" ;;
@@ -58,7 +65,18 @@ esac
 NODE_VER=$(curl -sSL https://nodejs.org/dist/index.json 2>/dev/null \
     | grep -o '"version":"v22\.[0-9]*\.[0-9]*"' | head -1 | cut -d'"' -f4 || true)
 
-docker run --rm \
+# **按本机架构选镜像** —— 跑错架构会落到 qemu 模拟里，rustc 直接崩
+case "$(uname -m)" in
+    arm64|aarch64) DOCKER_PLATFORM="linux/arm64" ;;
+    *)            DOCKER_PLATFORM="linux/amd64" ;;
+esac
+
+# 上游那份库的文件名（**写成头文件**，别用 -D 传字符串 —— 引号会穿两层 shell）
+# ⇒ 在**宿主侧**生成（容器的 sh 会把引号吃掉）
+mkdir -p "$HERE/out"
+printf '#define XPKG_UPSTREAM_LIB_NAME "%s"\n' "$UPSTREAM_LIB" > "$HERE/out/xpkg_upstream.h"
+
+docker run --rm --platform "$DOCKER_PLATFORM" \
     -v "${PROJECT}:/src" -w /src \
     -v resvg-cargo:/cargo -e CARGO_HOME=/cargo \
     "$IMAGE" sh -c "
@@ -69,6 +87,11 @@ docker run --rm \
         # 目标没装就装上（镜像里未必有那个目标）
         rustup target add '$TARGET' >/dev/null 2>&1 || true
         ( cd core && cargo zigbuild --release --target '$TARGET' )
+
+        # —— 上游那份库（**能力层要用它**）——
+        # crates/c-api 的 Cargo.toml 自带 crate-type = [cdylib, staticlib]
+        # ⇒ 不用改上游一个字节，直接编出 .so/.dylib/.dll
+        ( cd sourcecode && cargo zigbuild --release --target '$TARGET' -p resvg-capi )
 
         # —— CLI（上游自己的；usvg 也编，与上游 release 的产物集对齐）——
         ( cd sourcecode && cargo zigbuild --release --target '$TARGET' -p resvg )
@@ -91,6 +114,7 @@ docker run --rm \
         mkdir -p /src/out
         zig cc -shared -fPIC -O2 -target '$ZIGTARGET' $UNDEF $DLFLAGS \\
             -I /src/shim -I /src/glue -I '$SQLITE_INC' -I '$DUCKDB_INC' \\
+            -I /src/out \\
             -o /src/out/$NAME'$SOEXT' \\
             /src/glue/$NAME.c /src/shim/runtime/xpkg_runtime.c /tmp/node.o
 
@@ -109,7 +133,7 @@ docker run --rm \
             *)
                 mkdir -p /src/out/lua
                 zig cc -shared -fPIC -O2 -target '$ZIGTARGET' $UNDEF $DLFLAGS \\
-                    -I /src/shim -I /src/glue \\
+                    -I /src/shim -I /src/glue -I /src/out \\
                     -o /src/out/lua/$NAME'$SOEXT' \\
                     /src/glue/$NAME'_lua.c' /src/shim/runtime/xpkg_runtime.c
                 ;;

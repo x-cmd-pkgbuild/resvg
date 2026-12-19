@@ -33,9 +33,9 @@ echo "$TARGETS" | while IFS='|' read -r RT ZT NAME; do
 
     # 各平台的文件名后缀（shim 一律 .so / .pyd：python 的 import 只认这两个）
     case "$ZT" in
-        *darwin*|*macos*) SOEXT=".so";  CORE="libresvg_core.dylib"; CLI="resvg"; USVG="usvg" ;;
-        *windows*)       SOEXT=".pyd"; CORE="resvg_core.dll";    CLI="resvg.exe"; USVG="usvg.exe" ;;
-        *)               SOEXT=".so";  CORE="libresvg_core.so";  CLI="resvg"; USVG="usvg" ;;
+        *darwin*|*macos*) SOEXT=".so";  CORE="libresvg_core.dylib"; UPLIB="libresvg.dylib"; CLI="resvg"; USVG="usvg" ;;
+        *windows*)       SOEXT=".pyd"; CORE="resvg_core.dll";    UPLIB="resvg.dll";    CLI="resvg.exe"; USVG="usvg.exe" ;;
+        *)               SOEXT=".so";  CORE="libresvg_core.so";  UPLIB="libresvg.so";  CLI="resvg"; USVG="usvg" ;;
     esac
 
     sh "$HERE/build.sh" "$RT" "$ZT" resvg >/dev/null 2>&1 || {
@@ -50,6 +50,8 @@ echo "$TARGETS" | while IFS='|' read -r RT ZT NAME; do
     cp "$HERE/sourcecode/target/$RT/release/$USVG" "$D/bin/" 2>/dev/null || true
 
     # 能力层（lib/）
+    # 上游那份库（社区的代码，我们的薄壳要 dlopen 它）
+    cp "$HERE/sourcecode/target/$RT/release/$UPLIB" "$D/lib/" 2>/dev/null || true
     cp "$HERE/core/target/$RT/release/$CORE" "$D/lib/" 2>/dev/null || true
     cp "$HERE/out/resvg$SOEXT" "$D/lib/" 2>/dev/null || true
     cp "$HERE/out/lua/resvg$SOEXT" "$D/lib/lua/5.4/" 2>/dev/null || true

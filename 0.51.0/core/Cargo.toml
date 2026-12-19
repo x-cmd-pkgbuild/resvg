@@ -3,14 +3,19 @@ name = "resvg-core"
 version = "0.51.0"
 edition = "2021"
 
-# **能力侧**：一份 cdylib，导出 xpkg 的 vtable。
-#   —— core 零宿主依赖（不认识 bash / sqlite / lua …）
+# **能力实现（薄壳）**：一份 cdylib，导出 xpkg 的 vtable + 描述符。
+#
+# 它**不再静态嵌上游的库** ⇒ 上游的代码在包里只有一份（在上游层那份 .so 里）。
+# 它在运行时 dlopen 那份 .so，用它的 **C API** 干活，自己把 RGBA 编码成 PNG。
+#
+# —— core 零宿主依赖（不认识 bash / sqlite / lua …），但知道上游是谁。
 [lib]
 name = "resvg_core"
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
-
 [dependencies]
-# 上游源码 vendored 在同级的 sourcecode/（不联网、不引 git）
-resvg = { path = "../sourcecode/crates/resvg" }
+# 运行时 dlopen 上游那份 .so
+libloading = "0.8"
+# PNG 编码（纯 Rust ⇒ 交叉编译零麻烦；上游的 C API 只给原始 RGBA）
+png = "0.17"
