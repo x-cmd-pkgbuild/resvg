@@ -2,24 +2,64 @@
 //!
 //! 载荷只有一个：**把一段 SVG 渲染成 PNG**。
 //!
-//! 对外是 x-cmd pkg 那套 vtable（能力侧）：宿主拿它去调，core 不认识宿主是谁。
+//! 对外是 x-cmd 那套 vtable（能力侧）：宿主拿它去调，core 不认识宿主是谁。
+//!
+//! **两张表**：
+//!   vtable      —— 「怎么找到能力」：describe + free_buf
+//!   descriptor  —— 「能力是什么」：能力名 + 一组槽位（名字 + 进/出形状）
+//!
+//! 槽位**统一签名**（字节进、字节出），文本还是字节由形状声明 ——
+//! 宿主按声明选呈现方式（node 给 Buffer、sqlite 给 blob、python 给 bytes）。
+//! 换句话说：**载荷形状是能力的事，不是每个 shim 猜的事**。
 
-use std::ffi::c_int;
+use std::ffi::{c_char, c_int};
+
 
 pub const XPKG_CORE_ABI: u32 = 1;
 /// vtable 的大小是**写死的常量**（不是 sizeof —— 指针宽度随目标变）。
 pub const XPKG_VTABLE_ABI_SIZE: u32 = 24;
+/// 描述符的大小同样是写死的常量。
+pub const XPKG_DESCRIPTOR_ABI_SIZE: u32 = 32;
 
-/// 能力侧 vtable —— 与 core/sortcore.h 同构，只是槽位换成了 resvg 的活。
+/// 载荷形状
+pub const XPKG_SHAPE_TEXT: u32 = 0;
+pub const XPKG_SHAPE_BYTES: u32 = 1;
+
+/// 一个槽位 —— 所有槽位**同一个签名**（core 侧不需要知道宿主）
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct XpkgSlot {
+    pub name: *const c_char,
+    pub call: Option<
+        unsafe extern "C" fn(
+            input: *const u8,
+            len: usize,
+            out: *mut *mut u8,
+            out_len: *mut usize,
+        ) -> c_int,
+    >,
+    pub in_shape: u32,
+    pub out_shape: u32,
+}
+
+/// 能力的描述符 —— core 拥有（字符串与槽位数组都是 core 的静态数据）
+#[repr(C)]
+pub struct XpkgDescriptor {
+    pub abi_version: u32,
+    pub struct_size: u32,
+    pub capability: *const c_char,
+    pub slots: *const XpkgSlot,
+    pub slot_count: u32,
+}
+
+/// 能力侧 vtable
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct XpkgVtable {
     pub abi_version: u32,
     pub struct_size: u32,
-    /// 把 SVG 文本渲染成 PNG。输出由 core 分配，**调用方必须用 `free_buf` 释放**。
-    pub render_svg: Option<
-        unsafe extern "C" fn(svg: *const u8, len: usize, out: *mut *mut u8, out_len: *mut usize) -> c_int,
-    >,
+    /// 填出这个能力是什么（名字 + 槽位表）。
+    pub describe: Option<unsafe extern "C" fn(out: *mut XpkgDescriptor) -> c_int>,
     pub free_buf: Option<unsafe extern "C" fn(p: *mut u8, n: usize)>,
 }
 
@@ -82,6 +122,40 @@ unsafe extern "C" fn core_free_buf(p: *mut u8, n: usize) {
     drop(unsafe { Box::from_raw(std::slice::from_raw_parts_mut(p, n)) });
 }
 
+/// 槽位表 —— core 的静态数据（描述符里存的是它的指针）。
+static SLOTS: [XpkgSlot; 1] = [XpkgSlot {
+    name: b"render_svg\0".as_ptr() as *const c_char,
+    call: Some(core_render_svg),
+    in_shape: XPKG_SHAPE_TEXT,
+    out_shape: XPKG_SHAPE_BYTES,
+}];
+
+// SAFETY: 槽位表只读 —— 名字是 'static 字节串、函数指针不变 ⇒ 可以跨线程共享。
+unsafe impl Sync for XpkgSlot {}
+
+fn slots() -> &'static [XpkgSlot] {
+    &SLOTS
+}
+
+/// **描述这个能力** —— 宿主靠它知道「有什么槽位、载荷是什么形状」。
+///
+/// # Safety
+/// `out` 必须是有效指针。
+unsafe extern "C" fn core_describe(out: *mut XpkgDescriptor) -> c_int {
+    if out.is_null() {
+        return -1;
+    }
+    let s = slots();
+    unsafe {
+        (*out).abi_version = XPKG_CORE_ABI;
+        (*out).struct_size = XPKG_DESCRIPTOR_ABI_SIZE;
+        (*out).capability = b"resvg\0".as_ptr() as *const c_char;
+        (*out).slots = s.as_ptr();
+        (*out).slot_count = s.len() as u32;
+    }
+    0
+}
+
 /// **core 的入口** —— 宿主（shim）拿它换到能力侧的 vtable。
 ///
 /// # Safety
@@ -97,7 +171,7 @@ pub unsafe extern "C" fn xpkg_core_init(abi_version: u32, out: *mut XpkgVtable) 
     unsafe {
         (*out).abi_version = XPKG_CORE_ABI;
         (*out).struct_size = XPKG_VTABLE_ABI_SIZE;
-        (*out).render_svg = Some(core_render_svg);
+        (*out).describe = Some(core_describe);
         (*out).free_buf = Some(core_free_buf);
     }
     0

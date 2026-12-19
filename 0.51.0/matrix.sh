@@ -1,7 +1,14 @@
 #!/bin/sh
-# 按矩阵编 resvg 的全套产物（core + 多宿主 shim + lua 桥 + CLI）。
+# 按矩阵编 resvg 的全套产物（core + 多宿主 shim + lua 桥 + CLI），并按**角色**落盘。
 #
-# 矩阵（约六个平台）：macos arm64/x64 · linux arm64/x64 · windows x64
+# 产物布局（一个包，两种角色）：
+#   bin/    上游 CLI（可执行文件）
+#   lib/    能力层：core + 每宿主 shim
+#     lib/<cap>.<ext>          多宿主 shim（bash/zsh/python/sqlite/duckdb/node）
+#     lib/lib<core>.<ext>      能力本体（core，被 shim dlopen）
+#     lib/lua/5.4/<cap>.<ext>  lua 桥（按 ABI 档分目录；luarocks 的 cpath 约定）
+#
+# 矩阵：macos arm64/x64 · linux arm64/x64 · windows x64
 # —— 全在 ruzi 容器里编，一台 Linux 搞定，不用 mac runner。
 set -eu
 
@@ -17,19 +24,36 @@ x86_64-unknown-linux-gnu|x86_64-linux-gnu|linux-x64
 x86_64-pc-windows-gnu|x86_64-windows-gnu|windows-x64
 "
 
+# —— 胶水：**宿主入口是模板**，按能力描述生成（换能力时宿主那层不用改）——
+python3 tools/gen_glue.py capability.json glue
+
 echo "$TARGETS" | while IFS='|' read -r RT ZT NAME; do
     [ -n "$RT" ] || continue
     echo "==> $NAME ($RT)"
-    XPKG_OUT="$HERE/out/$NAME" sh "$HERE/build.sh" "$RT" "$ZT" resvg >/dev/null 2>&1 || {
+
+    # 各平台的文件名后缀（shim 一律 .so / .pyd：python 的 import 只认这两个）
+    case "$ZT" in
+        *darwin*|*macos*) SOEXT=".so";  CORE="libresvg_core.dylib"; CLI="resvg"; USVG="usvg" ;;
+        *windows*)       SOEXT=".pyd"; CORE="resvg_core.dll";    CLI="resvg.exe"; USVG="usvg.exe" ;;
+        *)               SOEXT=".so";  CORE="libresvg_core.so";  CLI="resvg"; USVG="usvg" ;;
+    esac
+
+    sh "$HERE/build.sh" "$RT" "$ZT" resvg >/dev/null 2>&1 || {
         echo "   ✗ 编不过"; exit 1; }
-    mkdir -p "$HERE/dist/$NAME"
-    # shim 与 lua 桥（容器写在 out/ 下 —— 逐个平台收）
-    cp "$HERE/out/resvg.so" "$HERE/dist/$NAME/" 2>/dev/null || true
-    cp -R "$HERE/out/lua5.4" "$HERE/dist/$NAME/" 2>/dev/null || true
-    cp "$HERE/core/target/$RT/release/libresvg_core.so" "$HERE/dist/$NAME/" 2>/dev/null ||
-        cp "$HERE/core/target/$RT/release/libresvg_core.dylib" "$HERE/dist/$NAME/" 2>/dev/null ||
-        cp "$HERE/core/target/$RT/release/resvg_core.dll" "$HERE/dist/$NAME/" 2>/dev/null || true
-    cp "$HERE/sourcecode/target/$RT/release/resvg" "$HERE/dist/$NAME/" 2>/dev/null ||
-        cp "$HERE/sourcecode/target/$RT/release/resvg.exe" "$HERE/dist/$NAME/" 2>/dev/null || true
-    ls -la "$HERE/dist/$NAME"
+
+    D="$HERE/dist/$NAME"
+    rm -rf "$D"
+    mkdir -p "$D/bin" "$D/lib/lua/5.4"
+
+    # 上游 CLI（bin/）
+    cp "$HERE/sourcecode/target/$RT/release/$CLI" "$D/bin/" 2>/dev/null || true
+    cp "$HERE/sourcecode/target/$RT/release/$USVG" "$D/bin/" 2>/dev/null || true
+
+    # 能力层（lib/）
+    cp "$HERE/core/target/$RT/release/$CORE" "$D/lib/" 2>/dev/null || true
+    cp "$HERE/out/resvg$SOEXT" "$D/lib/" 2>/dev/null || true
+    cp "$HERE/out/lua/resvg$SOEXT" "$D/lib/lua/5.4/" 2>/dev/null || true
+
+    echo "--- $NAME"
+    find "$D" -type f | sed "s|$D/||" | sort
 done

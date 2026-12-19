@@ -1,0 +1,8 @@
+{
+  "capability": "resvg",
+  "core": "resvg_core",
+  "primary": "render_svg",
+  "slots": [
+    { "name": "render_svg", "in": "text", "out": "bytes" }
+  ]
+}

@@ -8,3 +8,6 @@
 # sqlite 只要头文件（sqlite3ext.h）—— 源码不进仓（8 MB）
 /0.51.0/deps/sqlite-amalgamation-3490200/*.c
 /0.51.0/deps/sqlite.zip
+
+# 生成的胶水（宿主入口的模板展开）—— 由 tools/gen_glue.py 生成，不进仓
+/0.51.0/glue/

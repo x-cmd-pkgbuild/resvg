@@ -1,11 +1,14 @@
 #!/bin/sh
 # 编 resvg 的**全套产物**（按矩阵）：
-#   core/    能力侧：Rust cdylib（导出 xpkg vtable）
-#   shim/    多宿主 .so（bash / zsh / python / sqlite / duckdb / node）+ lua 桥（单独的）
-#   CLI      resvg 自己的可执行文件
+#   core/    能力侧：Rust cdylib（导出 xpkg vtable + 描述符）
+#   lib/     多宿主 shim（bash / zsh / python / sqlite / duckdb / node）+ lua 桥
+#   bin/     上游 CLI（resvg 自己的可执行文件；usvg 也一起编，与上游 release 对齐）
 #
 # **在 ruzi 镜像里编**（Rust 1.100.1 · zig 0.17.1 · cargo-zigbuild 0.25.0）——
 # 一台 Linux 编出所有平台，不用 mac runner。
+#
+# **宿主入口不再手写**：胶水由 tools/gen_glue.py 按 capability.json 生成
+# （宿主那层是模板，换能力时它一个字都不用改）。
 #
 # 用法：
 #   build.sh <rust 三元组> <zig 目标> [名字]
@@ -28,6 +31,18 @@ LUA_INC="/usr/include/lua5.4"
 UNDEF=""
 case "$ZIGTARGET" in *darwin*|*macos*) UNDEF="-undefined dynamic_lookup" ;; esac
 
+# Linux 上 dladdr/dlopen 在 libdl 里（glibc 2.34 之前）⇒ 显式链上
+DLFLAGS=""
+case "$ZIGTARGET" in *linux*) DLFLAGS="-ldl" ;; esac
+
+# 宿主扩展名：linux/macos .so · windows .pyd
+# **.so 是故意的**：python 的 import 与 lua 的 require 都只认 .so
+# （macOS 上 dlopen 不在乎后缀，但 import 不认 .dylib）。
+case "$ZIGTARGET" in
+    *windows*) SOEXT=".pyd" ;;
+    *)        SOEXT=".so" ;;
+esac
+
 # node 的头文件（只要头）—— 版本在**宿主**侧算好
 # （容器里未必有 python3 ⇒ 用 grep 解析，不用 python）
 NODE_VER=$(curl -sSL https://nodejs.org/dist/index.json 2>/dev/null \
@@ -41,17 +56,13 @@ docker run --rm \
         cd /src
 
         # —— core（能力侧）——
-        # 目标没装就装上（镜像里未必有那个 target）
+        # 目标没装就装上（镜像里未必有那个目标）
         rustup target add '$TARGET' >/dev/null 2>&1 || true
         ( cd core && cargo zigbuild --release --target '$TARGET' )
 
-        # —— CLI（resvg 自己）——
+        # —— CLI（上游自己的；usvg 也编，与上游 release 的产物集对齐）——
         ( cd sourcecode && cargo zigbuild --release --target '$TARGET' -p resvg )
-
-        # —— duckdb 段（要 duckdb 的头文件）——
-        zig cc -c -fPIC -O2 -target '$ZIGTARGET' -DNO_ZSH \\
-            -I /src/shim -I '$SQLITE_INC' -I '$DUCKDB_INC' \\
-            -o /tmp/duck.o /src/shim/resvg_duck.c
+        ( cd sourcecode && cargo zigbuild --release --target '$TARGET' -p usvg )
 
         # —— node 段（NAPI：只取类型，函数全走运行时解析）——
         if [ -n '$NODE_VER' ]; then
@@ -60,25 +71,28 @@ docker run --rm \
             tar xzf /tmp/node-headers.tar.gz -C /tmp/nodehdr --strip-components=1 2>/dev/null || true
             if [ -f /tmp/nodehdr/include/node/node_api.h ]; then
                 zig cc -c -fPIC -O2 -target '$ZIGTARGET' -DNAPI_VERSION=8 \\
-                    -I /tmp/nodehdr/include/node -o /tmp/node.o /src/shim/resvg_node.c
+                    -I /tmp/nodehdr/include/node -I /src/shim -I /src/glue \\
+                    -o /tmp/node.o /src/glue/$NAME'_node.c'
             fi
         fi
 
-        # —— shim（多宿主 .so）——
+        # —— 多宿主 shim（shell + python + sqlite + duckdb [+ node]）——
+        # 胶水是生成的：/src/glue/$NAME.c 里 include 宿主模板
         mkdir -p /src/out
-        zig cc -shared -fPIC -O2 -target '$ZIGTARGET' $UNDEF \\
-            -I /src/shim -I '$SQLITE_INC' -I '$DUCKDB_INC' \\
-            -o /src/out/$NAME.so /src/shim/resvg_main.c /tmp/duck.o /tmp/node.o
+        zig cc -shared -fPIC -O2 -target '$ZIGTARGET' $UNDEF $DLFLAGS \\
+            -I /src/shim -I /src/glue -I '$SQLITE_INC' -I '$DUCKDB_INC' \\
+            -o /src/out/$NAME'$SOEXT' \\
+            /src/glue/$NAME.c /src/shim/runtime/xpkg_runtime.c /tmp/node.o
 
         # —— lua 桥（**单独的 .so**：lua_* 是未定义符号，别的宿主载不了）——
-        apt-get update -qq >/dev/null 2>&1 || true
-        apt-get install -y -qq lua5.4-dev >/dev/null 2>&1 || true
-        if [ -f '$LUA_INC/lua.h' ]; then
-            mkdir -p /src/out/lua5.4
-            zig cc -shared -fPIC -O2 -target '$ZIGTARGET' $UNDEF \\
-                -I '$LUA_INC' -I '/usr/include/$(uname -m)-linux-gnu' \
-                -o /src/out/lua5.4/$NAME.so /src/shim/resvg_lua.c
-        fi
+        # **不需要 lua 头文件** —— 桥里自己声明用到的 lua_*（见 host_lua.c 顶上的说明）
+        # ⇒ 交叉编到哪个平台都行，也不需要装 lua-dev
+        mkdir -p /src/out/lua
+        zig cc -shared -fPIC -O2 -target '$ZIGTARGET' $UNDEF $DLFLAGS \\
+            -I /src/shim -I /src/glue \\
+            -o /src/out/lua/$NAME'$SOEXT' \\
+            /src/glue/$NAME'_lua.c' /src/shim/runtime/xpkg_runtime.c
 
-        ls -la /src/out /src/core/target/$TARGET/release
+        ls -la /src/out /src/out/lua 2>/dev/null || true
+        ls -la /src/core/target/$TARGET/release
     "
