@@ -54,6 +54,12 @@ echo "$TARGETS" | while IFS='|' read -r RT ZT NAME; do
     cp "$HERE/out/resvg$SOEXT" "$D/lib/" 2>/dev/null || true
     cp "$HERE/out/lua/resvg$SOEXT" "$D/lib/lua/5.4/" 2>/dev/null || true
 
+    # 包里的说明（跟产物一起发）
+    cp "$HERE/README.md" "$D/README.md"
+
+    # 打包：每个平台一个 tar.xz
+    ( cd "$HERE/dist" && tar cJf "$NAME.tar.xz" "$NAME" )
+
     echo "--- $NAME"
     find "$D" -type f | sed "s|$D/||" | sort
 done

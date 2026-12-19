@@ -28,12 +28,14 @@
 | bash | ✓ | ✓ |
 | zsh | ✓ | ✓ |
 | sqlite | ✓ blob | ✓ |
+| duckdb | ⬜ 本机没装 duckdb | ✓ |
 | python | ✓ bytes | ✓ |
 | node | ✓ **Buffer** | ✓ **Buffer** |
 | lua | ✓（lua 5.5） | ✓（lua 5.4） |
-| duckdb | ⬜ 本机没装 | 见下 |
+| | **7/8**（缺 duckdb） | **8/8 全过** |
 
 **都不设环境变量** —— shim 自己找到 core。
+**duckdb 要 `LOAD '<路径>'` 与 `duckdb -unsigned`**（1.4 的 CLI 没有 `.load` 命令；扩展没签名）。
 
 ## 怎么用
 
@@ -41,7 +43,8 @@
 ./bin/resvg input.svg output.png          # 上游自己的 CLI
 enable -f ./lib/resvg.so resvg            # bash
 module_path=(./lib); zmodload resvg        # zsh
-.load ./lib/resvg.so                       # sqlite / duckdb
+.load ./lib/resvg.so                       # sqlite
+duckdb -unsigned -c "LOAD './lib/resvg.so'; select render_svg('<svg .../>');"   # duckdb
 ```
 
 更多（python / node / lua）见包里的 `README.md`。
@@ -64,6 +67,7 @@ module_path=(./lib); zmodload resvg        # zsh
 
 ## 已知缺口
 
-- **Windows 只能编、不能验** —— 本机没有 Windows 宿主。
+- **Windows 只能编、不能验** —— 本机没有 Windows 宿主；**Windows 上不编 lua 桥**
+  （PE 的链接器不接受未定义符号，lua_* 要靠宿主解析）。
 - **lua 5.1 与 Luau 两档没验**（5.3/5.4/5.5 验过）。
-- **duckdb 的 BLOB 返回**（按形状声明的）还没实测。
+- **macOS x64 / Linux x64 没逐宿主验**（只编出来了）。
