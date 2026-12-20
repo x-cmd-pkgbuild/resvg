@@ -58,8 +58,9 @@ echo "$TARGETS" | while IFS='|' read -r RT ZT NAME; do
         cp -R "$HERE/out/lib.$h/." "$D/lib.$h/" 2>/dev/null || true
     done
 
-    # 包里的说明（跟产物一起发）
+    # 包里的说明（跟产物一起发）+ boot.sh（x-cmd source 它 ⇒ 导出各宿主的搜索路径）
     cp "$HERE/README.md" "$D/README.md"
+    cp "$HERE/boot.sh" "$D/boot.sh"
 
     # 打包：每个平台一个 tar.xz
     ( cd "$HERE/dist" && tar cJf "$NAME.tar.xz" "$NAME" )
