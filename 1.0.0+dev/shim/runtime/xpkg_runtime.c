@@ -58,9 +58,20 @@ static int self_path(char *out, size_t n) {
 
 /* ——— 找 core ———
  *
- * 顺序：环境变量 → 自己旁边 → 上一层 → 上两层。
- * 候选文件名：<base>.so / lib<base>.so / <base>.dylib / lib<base>.dylib / <base>.dll
- *（Windows 没有 lib 前缀；cargo 产的正是 libresvg_core.so / resvg_core.dll 这种名字）
+ * **目录形状（2026-12-21 定案）**：
+ *
+ *   <根>/lib.<宿主>/<入口>     入口（宿主按名加载的那份）
+ *   <根>/lib/lib<core>.<ext>   我们的能力实现（core）
+ *   <根>/lib/<上游那份库>       上游的（core 按路径 dlopen 它）
+ *
+ * 入口与 core **不在同一个目录**（是兄弟）⇒ 规则是「一层层往上，每层试两个地方」：
+ *   <这一层>/            ← 入口与 core 同层（就地运行 / 整棵树一起搬）
+ *   <这一层>/lib/        ← 定案的形状（实现在 lib/ 里）
+ *
+ * 候选文件名：lib<base>.<ext> / <base>.<ext>，ext ∈ { .so, .dylib, .dll }
+ *（cargo 的规矩：unix 带 lib 前缀，Windows 不带）
+ *
+ * 逃生口（正常不需要）：XPKG_CORE_PATH 直接指 core 的文件；XPKG_LIB_DIR 指实现目录。
  */
 
 static int try_dir(const char *dir, const char *base) {
@@ -81,7 +92,28 @@ static int try_dir(const char *dir, const char *base) {
     return -1;
 }
 
+/* self 逐轮截短（自己 → 上一层 → 上两层），每层试 <dir> 与 <dir>/lib */
+static int try_ancestors(char *self, const char *base) {
+    for (int up = 0; up < 3; up++) {
+        char *slash = strrchr(self, '/');
+#if defined(_WIN32)
+        char *bslash = strrchr(self, '\\');
+        if (bslash && (!slash || bslash > slash)) slash = bslash;
+#endif
+        if (!slash) break;
+        *slash = 0;
+        if (getenv("XPKG_DEBUG")) fprintf(stderr, "xpkg: 在 %s 里找 core\n", self);
+        if (try_dir(self, base) == 0) return 0;
+        char sub[4096];
+        snprintf(sub, sizeof sub, "%s/lib", self);
+        if (getenv("XPKG_DEBUG")) fprintf(stderr, "xpkg: 在 %s 里找 core\n", sub);
+        if (try_dir(sub, base) == 0) return 0;
+    }
+    return -1;
+}
+
 static xpkg_handle_t open_core(const char *cap, const char *base) {
+    /* ① 显式指死（逃生口） */
     const char *env = getenv("XPKG_CORE_PATH");
     if (env && *env) {
         xpkg_handle_t h = XPKG_DLOPEN(env);
@@ -93,34 +125,21 @@ static xpkg_handle_t open_core(const char *cap, const char *base) {
         return NULL;
     }
 
-    /* ① **XPKG_LIB_DIR**（boot.sh 导出的：能力实现与上游那份库都在那儿）——
-     *    入口在 lib.<宿主>/ 里、core 在 lib/ 里 ⇒ 不是祖先 ⇒ 靠这个指过去 */
+    /* ② 实现目录（逃生口；boot.sh 那类东西用） */
     const char *libdir = getenv("XPKG_LIB_DIR");
     if (libdir && *libdir && try_dir(libdir, base) == 0) return g_lib;
 
-    /* ② 自己旁边（就地运行 / 整棵树一起搬时的兜底） */
+    /* ③ 自己旁边 → 往上（每层试 <dir> 与 <dir>/lib） */
     char self[4096];
     if (self_path(self, sizeof self) != 0) {
         fprintf(stderr, "xpkg: 找不到自己的路径（core 只能靠 XPKG_CORE_PATH 或 XPKG_LIB_DIR）\n");
         return NULL;
     }
-    /* **一层层往上**（self 逐轮截短）：
-     *   lib/resvg.so            → lib/            （同目录，一步命中）
-     *   lib/lua/5.4/resvg.so    → lib/lua/ → lib/（两步命中） */
-    for (int up = 0; up < 3; up++) {
-        char *slash = strrchr(self, '/');
-#if defined(_WIN32)
-        char *bslash = strrchr(self, '\\');
-        if (bslash && (!slash || bslash > slash)) slash = bslash;
-#endif
-        if (!slash) break;
-        *slash = 0;
-        if (getenv("XPKG_DEBUG")) fprintf(stderr, "xpkg: 在 %s 里找 core\n", self);
-        if (try_dir(self, base) == 0) return g_lib;
-    }
+    if (try_ancestors(self, base) == 0) return g_lib;
+
     fprintf(stderr,
-            "xpkg: 找不到 core（能力 %s，基准名 %s）—— 设 XPKG_CORE_PATH，"
-            "或把 core 放在 shim 旁边\n",
+            "xpkg: 找不到 core（能力 %s，基准名 %s）—— "
+            "把它放在自己旁边或 <上一层>/lib/ 里，或设 XPKG_CORE_PATH\n",
             cap, base);
     return NULL;
 }
@@ -145,25 +164,38 @@ static xpkg_handle_t open_core(const char *cap, const char *base) {
 static char g_upstream_path[4096];
 
 static int try_upstream_in(const char *dir) {
-    const char *names[] = {XPKG_UPSTREAM_LIB_NAME, "libresvg.so", "libresvg.dylib",
-                           "resvg.dll"};
-    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
-        char cand[4096];
-        snprintf(cand, sizeof cand, "%s/%s", dir, names[i]);
-        if (xpkg_access(cand, R_OK) == 0) {
-            snprintf(g_upstream_path, sizeof g_upstream_path, "%s", cand);
-            return 0;
-        }
+    /* **只认构建时给的那个名字** —— 上游的库叫什么是上游的事，
+     * 不能假设它一定是 lib<名>.so（有的项目就叫 <名>.so） */
+    char cand[4096];
+    snprintf(cand, sizeof cand, "%s/%s", dir, XPKG_UPSTREAM_LIB_NAME);
+    if (xpkg_access(cand, R_OK) == 0) {
+        snprintf(g_upstream_path, sizeof g_upstream_path, "%s", cand);
+        return 0;
     }
     return -1;
 }
 
 const char *xpkg_rt_find_upstream(void) {
-    /* ① 环境变量指死的目录（boot.sh 导出的 XPKG_LIB_DIR） */
+    /* ① 显式指死（逃生口） */
     const char *env = getenv("XPKG_LIB_DIR");
     if (env && *env && try_upstream_in(env) == 0) return g_upstream_path;
 
-    /* ② 自己旁边（就地运行 / 整棵树一起搬） */
+    /* ② **core 旁边** —— 定案的形状：core 与上游那份库同在 lib/ 里 */
+    if (g_core_path[0]) {
+        char dir[4096];
+        snprintf(dir, sizeof dir, "%s", g_core_path);
+        char *slash = strrchr(dir, '/');
+#if defined(_WIN32)
+        char *bslash = strrchr(dir, '\\');
+        if (bslash && (!slash || bslash > slash)) slash = bslash;
+#endif
+        if (slash) {
+            *slash = 0;
+            if (try_upstream_in(dir) == 0) return g_upstream_path;
+        }
+    }
+
+    /* ③ 自己旁边与祖先（每层也试 <这一层>/lib） */
     char self[4096];
     if (self_path(self, sizeof self) == 0) {
         for (int up = 0; up < 3; up++) {
@@ -175,6 +207,9 @@ const char *xpkg_rt_find_upstream(void) {
             if (!slash) break;
             *slash = 0;
             if (try_upstream_in(self) == 0) return g_upstream_path;
+            char sub[4096];
+            snprintf(sub, sizeof sub, "%s/lib", self);
+            if (try_upstream_in(sub) == 0) return g_upstream_path;
         }
     }
     return NULL;
@@ -193,7 +228,7 @@ int xpkg_rt_load(const char *cap, const char *core_base) {
     if (bind) {
         const char *up = xpkg_rt_find_upstream();
         if (!up) {
-            fprintf(stderr, "xpkg: 找不到上游那份库（%s）—— 设 XPKG_LIB_DIR 或把它放在旁边\n",
+            fprintf(stderr, "xpkg: 找不到上游那份库（%s）—— 把它放在 core 旁边\n",
                     XPKG_UPSTREAM_LIB_NAME);
             return -8;
         }

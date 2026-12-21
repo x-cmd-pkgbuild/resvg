@@ -109,7 +109,19 @@ static UPSTREAM: OnceLock<Upstream> = OnceLock::new();
 
 fn load_upstream(path: &str) -> Result<(), String> {
     // SAFETY: 只在 OnceLock 里初始化一次；失败就返回 Err。
-    let lib = unsafe { libloading::Library::new(path) }.map_err(|e| format!("载入 {} 失败：{}", path, e))?;
+    //
+    // **Windows 要带 LOAD_WITH_ALTERED_SEARCH_PATH**（0x8）：被加载的 DLL 自己的目录
+    // 先进搜索路径 —— 否则上游那份库同目录的依赖 DLL 找不到（PE 的默认搜索顺序里
+    // 没有「被加载者自己的目录」）。libloading 的 `Library::new` 是 flags=0。
+    #[cfg(windows)]
+    let lib: libloading::Library = unsafe {
+        libloading::os::windows::Library::load_with_flags(path, 0x0000_0008)
+    }
+    .map_err(|e| format!("载入 {} 失败：{}", path, e))?
+    .into();
+    #[cfg(not(windows))]
+    let lib = unsafe { libloading::Library::new(path) }
+        .map_err(|e| format!("载入 {} 失败：{}", path, e))?;
     unsafe {
         // 先把**函数指针**取出来（Symbol 只是借用 lib ⇒ 取完就 drop）
         let (options_create, options_destroy, parse_from_data, get_image_size, render, tree_destroy, transform_identity) = {

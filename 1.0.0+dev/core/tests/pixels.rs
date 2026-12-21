@@ -7,14 +7,14 @@ fn bind() {
     let path = std::env::var("XPKG_UPSTREAM_LIB")
         .unwrap_or_else(|_| format!("../sourcecode/target/release/{}", name));
     let cpath = CString::new(path).unwrap();
-    assert_eq!(unsafe { resvg_core::xpkg_core_bind(cpath.as_ptr()) }, 0);
+    assert_eq!(unsafe { x_resvg::xpkg_core_bind(cpath.as_ptr()) }, 0);
 }
 
 #[test]
 fn unpremultiplies_alpha() {
     bind();
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="rgba(255,0,0,0.5)"/></svg>"##;
-    let png = resvg_core::render_svg(svg).expect("渲染失败");
+    let png = x_resvg::render_svg(svg).expect("渲染失败");
 
     let dec = png::Decoder::new(std::io::Cursor::new(&png));
     let mut reader = dec.read_info().expect("解 PNG 失败");

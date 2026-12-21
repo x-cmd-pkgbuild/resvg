@@ -21,11 +21,11 @@ fn upstream_path() -> String {
 fn renders_svg_to_png() {
     let path = upstream_path();
     let cpath = CString::new(path.clone()).unwrap();
-    let rc = unsafe { resvg_core::xpkg_core_bind(cpath.as_ptr()) };
+    let rc = unsafe { x_resvg::xpkg_core_bind(cpath.as_ptr()) };
     assert_eq!(rc, 0, "绑定上游那份库失败（{}）", path);
 
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#f00"/></svg>"##;
-    let png = resvg_core::render_svg(svg).expect("渲染失败");
+    let png = x_resvg::render_svg(svg).expect("渲染失败");
     assert!(png.len() > 8, "PNG 太短：{} 字节", png.len());
     assert_eq!(&png[1..4], b"PNG", "不是 PNG");
     println!("PNG {} 字节 ✓", png.len());

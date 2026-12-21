@@ -1,81 +1,85 @@
-# resvg v0.51.1
+# resvg v1.0.0+dev
 
 > **这不是上游的官方二进制。** 这是从 [linebender/resvg](https://github.com/linebender/resvg)
 > **v0.51.0 的源码**重编的 portable build（源码零改动）。
 > 上游的 release 由作者自己发布。
 
+**包版本从上游版本里独立出来了** —— `1.0.0+dev` 是我们自己的版本号（上游在包里记着：
+`0.51.0`）。`+dev` 是**变体后缀**：默认就是 `+dev`（全套），另有 `+slim`（一个自足的文件）。
+
 ## 这一版改了什么
 
-- **产物按角色分层** —— `bin/`（上游自己的 CLI：**resvg** 与 **usvg**）与
-  `lib/`（能力本体 `libresvg_core.*` + 各宿主 shim + `lib/lua/5.4/` 的 lua 桥）。
-  以前是平铺的一个目录，可执行文件与共享库混在一起。
-- **core 就在 shim 旁边** —— 不用再设环境变量：shim 用 `dladdr` / `GetModuleFileName`
-  拿自己的路径，一层层往上找 core。
-- **宿主入口改成模板** —— 每个能力只写 core；宿主那一层是模板（`shim/runtime/`）
-  + 由 `capability.json` 生成的胶水。
-- **载荷形状由能力声明** —— core 导出描述符（能力名 + 槽位 + 进/出形状），
-  宿主按声明给结果：**node 给 Buffer**、sqlite 给 blob、python 给 bytes。
-  （v0.51.0 的 node 宿主是坏的：NAPI 的 string 装不下二进制。）
-- **lua 桥进包了** —— v0.51.0 的五个包里**都没有** lua 桥（README 写了怎么用，包里却没有）。
-  这一版的桥不依赖任何 lua 头文件 ⇒ 交叉编到哪个平台都行。
-- **补上了 `usvg`** —— 上游 release 发 `resvg` 与 `usvg` 两个命令行。
+- **布局定案：各宿主独立目录、独立处理** —— 每个宿主一份入口，文件名按该宿主的规矩：
+
+  ```
+  bin/                          上游的 CLI（resvg、usvg）
+  include/                      resvg.h（上游，零改动）+ xpkg.h（我们的 ABI）
+  lib/                          实现层：libx_resvg.<ext>（core）+ libresvg.<ext>（上游那份库）
+  lib.shell/resvg.so            bash + zsh 合的一份
+  lib.python/resvg.abi3.so      （Windows：resvg.pyd）
+  lib.node/resvg.node
+  lib.lua/resvg.so
+  lib.duckdb/resvg.duckdb_extension
+  lib.sqlite/x-resvg.<ext>
+  ```
+
+- **入口名 = 能力名**，只有 sqlite 那份带 `x-` 前缀 —— 它要上 loader 路径，
+  名字不得与上游那份库撞。
+- **上游那份库不改名**（社区习惯，别的扩展可能按名字依赖它）；
+  **入口的 basename 不得等于上游那份库的 basename**，撞了给入口加前缀。
+- **core 改名** `libresvg_core.*` → `libx_resvg.*` —— 我们的是我们的，社区的是社区的。
+- **入口怎么找到 core：相对位置，零环境变量** —— 自己旁边 → 一层层往上，
+  每层试 `<这一层>/` 与 `<这一层>/lib/`。core 旁边就是上游那份库。
+- **bash + zsh 合成一份** —— 两者认同一个文件名 `resvg.so`，入口符号不冲突。
+- **duckdb 只支持 2.x** —— 入口叫 `resvg.duckdb_extension`（2.0 非此后缀直接拒载），
+  头文件换成 2.0.1 的，footer 里记 C API 版本 v1.5.6；**1.x 放弃**。
+- **Windows 三条**：加载补 `LOAD_WITH_ALTERED_SEARCH_PATH`（否则被加载的 DLL 找不到
+  自己同目录的依赖）；不编 zsh 与 lua（未定义符号过不了 PE 链接）；
+  磁盘上要只有一份得靠硬链接（x-cmd 的 `ln -s` 在 Windows 退化成 copy）。
+- **清单** —— `meta.tt.json`（包级）+ `version.tt.json`（版本级）：x-cmd pkg 那套格式
+  另加 xpkg 的字段（`core` / `slots` / `entry` / `upstream` / `artifacts[]`）。
+- **runtime 不再猜上游那份库叫什么** —— 只认构建时给的那个名字。
 
 ## 实测（逐宿主）
 
-| 宿主 | macOS arm64 | Linux arm64 | Linux x64 |
+| 宿主 | macOS arm64 | Linux arm64 | Windows |
 |---|---|---|---|
-| 命令行（上游自己的） | ✓ PNG 92 字节 | ✓ | ✓ |
-| bash | ✓ | ✓ | ✓ |
-| zsh | ✓ | ✓ | ✓ |
-| sqlite | ✓ blob | ✓ | ✓ |
-| duckdb | ⬜ 本机没装 duckdb | ✓ | ⬜ 见下* |
-| python | ✓ bytes | ✓ | ✓ |
-| node | ✓ **Buffer** | ✓ **Buffer** | ✓ **Buffer** |
-| lua | ✓（lua 5.5） | ✓（lua 5.4） | ✓（lua 5.4） |
-| | **7/8** | **8/8 全过** | **7/8** |
+| 命令行（上游自己的） | ✓ PNG 92 字节 | ✓ | 编得过，验不了 |
+| bash（3.2.57 / 5.2.21） | ✓ | ✓ | |
+| zsh（5.9） | ✓ | ✓ | |
+| python（`import resvg`） | ✓ bytes | ✓ | |
+| node（`require('resvg')`） | ✓ **Buffer** | ✓ | |
+| lua（`require("resvg")`） | ✓ | ✓ | |
+| duckdb 2.0.1（`LOAD`） | ✓ | ✓ | |
+| sqlite（按名 `.load x-resvg` + 全路径） | ✓ | ✓ | |
+| | **9/9** | **9/9** | |
 
-（Linux x64 是在 amd64 模拟容器里验的 —— 机器是 arm64。）
+**全程不给 core 设任何环境变量** —— 入口靠 `../lib/` 找到 core。
+测试里那些 env 是**宿主自己的搜索路径**（PYTHONPATH / NODE_PATH / module_path / loader 路径）。
 
-\* Linux x64 的 duckdb 验不了：**duckdb 自己的 CLI 在 qemu 模拟下就崩**
-（`qemu: uncaught target signal 11`），跟我们的扩展无关。
-那个平台的元数据尾是静态核过的（platform=linux_amd64 ✓）。
+**bash + zsh 合并的实验**：同一份 `.so` 里同时有 `resvg_struct` 与 `setup_` 那一组，
+macOS bash 3.2.57 + zsh 5.9、Linux bash 5.2.21 + zsh 5.9 都能加载并出 PNG。
 
-**都不设环境变量** —— shim 自己找到 core。
-**duckdb 要 `LOAD '<路径>'` 与 `duckdb -unsigned`**（1.4 的 CLI 没有 `.load` 命令；扩展没签名）。
+## 体积
 
-## 怎么用
-
-```bash
-./bin/resvg input.svg output.png          # 上游自己的 CLI
-enable -f ./lib/resvg.so resvg            # bash
-module_path=(./lib); zmodload resvg        # zsh
-.load ./lib/resvg.so                       # sqlite
-duckdb -unsigned -c "LOAD './lib/resvg.so'; select render_svg('<svg .../>');"   # duckdb
-```
-
-更多（python / node / lua）见包里的 `README.md`。
-
-## 构建配方
-
-| | |
+| 平台 | tar.xz |
 |---|---|
-| 上游源码 | linebender/resvg **v0.51.0**（vendored，零改动） |
-| features | 上游默认（`svgz` `text` `system-fonts` `memmap-fonts` `raster-images`） |
-| 工具链 | Rust 1.100.1 · zig 0.17.1 · cargo-zigbuild 0.25.0（容器内交叉编） |
-| 目标 | linux-gnu（arm64/x64）· macos（arm64/x64）· windows-gnu（x64） |
+| darwin.arm64.zig | 3.1 MB |
+| darwin.x64.zig | 3.5 MB |
+| linux.arm64.zig | 1.7 MB |
+| linux.x64.zig | 2.0 MB |
+| win.x64.zig | 3.5 MB |
 
-**与上游 release 的差异**（构建层面，不是源码层面）：
+## 没验的
 
-- **Linux**：我们动态链 glibc，最低要求 **GLIBC_2.30**；上游在 ubuntu-24.04 上编，
-  最低 GLIBC_2.39 ⇒ 我们的下限更低，但都不是 musl-static。
-- **Windows**：我们是 mingw/UCRT（依赖系统的 UCRT DLL）；上游是 MSVC + 静态 CRT。
-- **macOS**：我们是 Linux 上交叉编的；上游是 macOS runner 上原生编的。
+- **Windows**：能编，但按名加载、duckdb 的元数据尾在 PE 上都没验过。
+- **macOS x64 / Linux x64**：编了，没逐宿主验。
+- **bash 4.x**：本机与容器里都没有 4.x（3.2 与 5.2 都验过）。
+- **duckdb 按名 `LOAD resvg`**：验的是 `LOAD '<全路径>'`；走 `extension_directories` 的按名
+  加载没验。
 
-## 已知缺口
+## 相关
 
-- **Windows 只能编、不能验** —— 本机没有 Windows 宿主；**Windows 上不编 lua 桥**
-  （PE 的链接器不接受未定义符号，lua_* 要靠宿主解析）。
-- **lua 5.1 与 Luau 两档没验**（5.3/5.4/5.5 验过）。
-- **Linux x64 的 duckdb 没验** —— duckdb 的 CLI 在 qemu 模拟下自己就崩（与我们的扩展无关）；
-  该平台的元数据尾是静态核过的。
-- **macOS x64 没逐宿主验**（只编出来了）。
+- 格式规范：`zilu-sh/mneme` `wiki/02-架构设计/xpkg-manifest.md`
+- 这一轮的讨论与定案：`zilu-sh/mneme` `story/2026/12/21/08-55-15-xpkg-目录与命名定案/`
+- 设计 HQ：`x-cmd-pkgbuild/mneme`

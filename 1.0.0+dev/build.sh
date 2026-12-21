@@ -20,6 +20,9 @@ HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 TARGET="${1:?usage: build.sh <rust triple> <zig target> [name]}"
 ZIGTARGET="${2:?usage: build.sh <rust triple> <zig target> [name]}"
 NAME="${3:-resvg}"
+
+# 包版本（duckdb 的 footer 要它）
+PKGVER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$HERE/capability.json")
 IMAGE="${RUZI_IMAGE:-ghcr.io/sumimi-dev/ruzi}"
 PROJECT="${RUZI_PROJECT:-$HERE}"
 
@@ -41,6 +44,10 @@ case "$ZIGTARGET" in
     *windows*)       UPSTREAM_LIB="resvg.dll" ;;
     *)               UPSTREAM_LIB="libresvg.so" ;;
 esac
+
+# duckdb 的 C API 版本（footer 的 field[2]）—— 与 deps/duckdb_extension.h 里的
+# DUCKDB_EXTENSION_API_VERSION_* 对齐（2.0.1 的头是 v1.5.6）
+DUCK_VER="${DUCK_VER:-v1.5.6}"
 
 # duckdb 的平台串（**硬匹配**：写在 .so 末尾的元数据尾里）
 case "$ZIGTARGET" in
@@ -100,31 +107,61 @@ if [ -n "$NODE_VER" ]; then
     tar xzf /tmp/node-headers.tar.gz -C /tmp/nodehdr --strip-components=1 2>/dev/null || true
 fi
 
-# —— **每个宿主一份入口**（各自目录、各自文件名）——
-# 文件名基准来自生成的 defs 头（XPKG_FILE_<HOST>）：
-#   钉死的（zsh/sqlite/duckdb/python）⇒ 就是能力名
-#   自由的（bash/node/lua）⇒ 带宿主名
-rm -rf /src/out/lib.bash /src/out/lib.zsh /src/out/lib.sqlite /src/out/lib.duckdb \
+# —— **每个宿主一份入口**（2026-12-21 定案：各宿主独立目录、独立处理）——
+#
+# 文件名 = 基准名（defs 里的 XPKG_FILE_<HOST>）+ 扩展名：
+#
+#            基准            unix                macOS               Windows
+#   shell    resvg           resvg.so            resvg.so            resvg.dll（只有 bash 段）
+#   python   resvg           resvg.abi3.so       resvg.abi3.so       resvg.pyd
+#   node     resvg           resvg.node          resvg.node          resvg.node
+#   lua      resvg           resvg.so            resvg.so            —（未定义符号过不了 PE）
+#   duckdb   resvg           resvg.duckdb_extension（2.0 起强制这个后缀）
+#   sqlite   x-resvg         x-resvg.so          x-resvg.dylib       x-resvg.dll
+#
+# **shell 那份是 bash + zsh 合出来的**（实测：macOS bash 3.2.57 + zsh 5.9、
+# Linux bash 5.2.21 + zsh 5.9 都能加载同一份）—— 两个宿主认同一个文件名 `resvg.so`，
+# 入口符号也不冲突（bash 的 `resvg_struct` 与 zsh 的裸 `setup_` 一组）。
+# Windows 上 zsh 编不出来（弱符号过不了 PE）⇒ 那份只有 bash 段。
+#
+# sqlite 那份带 `x-` 前缀：它要上 loader 路径，名字不得与上游那份库撞。
+rm -rf /src/out/lib.shell /src/out/lib.sqlite /src/out/lib.duckdb \
        /src/out/lib.python /src/out/lib.node /src/out/lib.lua
 mkdir -p /src/out
-for h in bash zsh sqlite duckdb python node lua; do
-    key=$(printf '%s' "$h" | tr 'a-z' 'A-Z')
+for h in shell sqlite duckdb python node lua; do
+    case "$h" in
+        shell) key="BASH"; src="$NAME.bash.c" ;;
+        *)     key=$(printf '%s' "$h" | tr 'a-z' 'A-Z'); src="$NAME.$h.c" ;;
+    esac
     base=$(grep -m1 "define XPKG_FILE_$key " "/src/glue/$NAME"_defs.h | tr -d '"' | awk '{print $NF}')
     [ -n "$base" ] || { echo "no XPKG_FILE_$key in defs"; exit 1; }
 
-    # 扩展名：sqlite 在 macOS 上是 .dylib（dlopen 按名会补后缀）；python 在 Windows 上是 .pyd
+    # Windows 上不编 lua —— 未定义符号过不了 PE 链接
     case "$ZIGTARGET:$h" in
-        *darwin*|*macos*:sqlite) ext=".dylib" ;;
-        *windows*:python)        ext=".pyd" ;;
-        *windows*)               ext=".dll" ;;
-        *)                       ext=".so" ;;
+        *windows*:lua)
+            echo "   跳过 ${h}（Windows：未定义符号过不了 PE 链接）"; continue ;;
     esac
 
-    # 目录：lib.<宿主>[/<ABI档>]
     case "$h" in
-        lua) outdir="/src/out/lib.lua/5.4" ;;
-        *)   outdir="/src/out/lib.$h" ;;
+        node)   ext=".node" ;;
+        duckdb) ext=".duckdb_extension" ;;
+        python)
+            case "$ZIGTARGET" in
+                *windows*) ext=".pyd" ;;
+                *)         base="$base.abi3"; ext=".so" ;;
+            esac ;;
+        sqlite)
+            case "$ZIGTARGET" in
+                *darwin*|*macos*) ext=".dylib" ;;
+                *windows*)       ext=".dll" ;;
+                *)               ext=".so" ;;
+            esac ;;
+        shell)
+            case "$ZIGTARGET" in *windows*) ext=".dll" ;; *) ext=".so" ;; esac ;;
+        *)  ext=".so" ;;   # lua
     esac
+
+    outdir="/src/out/lib.$h"
     mkdir -p "$outdir"
 
     # 额外的头文件路径与宏
@@ -136,8 +173,9 @@ for h in bash zsh sqlite duckdb python node lua; do
         node)   incs="$incs -I /tmp/nodehdr/include/node" ;;
     esac
     case "$h" in
-        bash) defs="-DNO_ZSH" ;;
-        zsh)  defs="-DNO_BASH" ;;
+        # shell：unix 上两段都编（bash + zsh）；Windows 上 zsh 编不出来 ⇒ 只留 bash 段
+        shell)
+            case "$ZIGTARGET" in *windows*) defs="-DNO_ZSH" ;; *) defs="" ;; esac ;;
         node) defs="-DNAPI_VERSION=8" ;;
     esac
 
@@ -145,13 +183,15 @@ for h in bash zsh sqlite duckdb python node lua; do
     # shellcheck disable=SC2086
     zig cc -shared -fPIC -O2 -target "$ZIGTARGET" $UNDEF $DLFLAGS $defs \
         $incs -o "$outdir/$base$ext" \
-        "/src/glue/$NAME.$h.c" /src/shim/runtime/xpkg_runtime.c
+        "/src/glue/$src" /src/shim/runtime/xpkg_runtime.c
 done
 
 # —— duckdb 的 512 字节元数据尾 ——
 # （必须**链接完再追加**：事后重链会冲掉它；没有它 duckdb 直接拒载）
-if [ -n "$DUCK_PLATFORM" ] && [ -f "/src/out/lib.duckdb/$NAME.so" ]; then
-    sh /src/tools/add_meta.sh "/src/out/lib.duckdb/$NAME.so" "$DUCK_PLATFORM" v1.2.0 0.51.0 C_STRUCT
+DUCK_BASE=$(grep -m1 "define XPKG_FILE_DUCKDB " "/src/glue/$NAME"_defs.h | tr -d '"' | awk '{print $NF}')
+if [ -n "$DUCK_PLATFORM" ] && [ -f "/src/out/lib.duckdb/$DUCK_BASE.duckdb_extension" ]; then
+    sh /src/tools/add_meta.sh "/src/out/lib.duckdb/$DUCK_BASE.duckdb_extension" \
+        "$DUCK_PLATFORM" "$DUCK_VER" "$PKGVER" C_STRUCT
 fi
 
 find /src/out -type f | sort
@@ -162,6 +202,7 @@ docker run --rm --platform "$DOCKER_PLATFORM" \
     -v resvg-cargo:/cargo -e CARGO_HOME=/cargo \
     -e TARGET="$TARGET" -e ZIGTARGET="$ZIGTARGET" -e NAME="$NAME" \
     -e SQLITE_INC="$SQLITE_INC" -e DUCKDB_INC="$DUCKDB_INC" \
-    -e UPSTREAM_LIB="$UPSTREAM_LIB" -e DUCK_PLATFORM="$DUCK_PLATFORM" \
+    -e UPSTREAM_LIB="$UPSTREAM_LIB" -e DUCK_PLATFORM="$DUCK_PLATFORM" -e DUCK_VER="$DUCK_VER" \
+    -e PKGVER="$PKGVER" \
     -e NODE_VER="$NODE_VER" \
     "$IMAGE" sh /src/out/build-container.sh

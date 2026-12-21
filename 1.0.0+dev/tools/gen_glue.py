@@ -29,15 +29,16 @@ import sys
 
 SHAPES = {"text": "XPKG_SHAPE_TEXT", "bytes": "XPKG_SHAPE_BYTES"}
 
-# 宿主 → (模板, 额外的 -D, 文件名是否被宿主钉死)
+# 宿主 → (模板, 额外的 -D, 文件名基准的前缀)
+#   前缀只有 sqlite 有：它那份要上 loader 路径，名字不得与上游那份库撞。
 HOSTS = [
-    ("bash", "host_shell.c", ["NO_ZSH"], False),
-    ("zsh", "host_shell.c", ["NO_BASH"], True),
-    ("sqlite", "host_sqlite.c", [], True),
-    ("duckdb", "host_duckdb.c", [], True),
-    ("python", "host_python.c", [], True),
-    ("node", "host_node.c", [], False),
-    ("lua", "host_lua.c", [], True),
+    ("bash", "host_shell.c", ["NO_ZSH"], ""),
+    ("zsh", "host_shell.c", ["NO_BASH"], ""),
+    ("sqlite", "host_sqlite.c", [], "x-"),
+    ("duckdb", "host_duckdb.c", [], ""),
+    ("python", "host_python.c", [], ""),
+    ("node", "host_node.c", [], ""),
+    ("lua", "host_lua.c", [], ""),
 ]
 
 
@@ -49,8 +50,8 @@ def main(argv):
     outdir = pathlib.Path(argv[2])
     spec = json.loads(spec_path.read_text())
 
-    cap = spec["capability"]
-    core = spec["core"]
+    cap = spec["name"]
+    core = spec["core"]["name"]
     slots = spec["slots"]
     if not slots:
         print(f"{spec_path}: 没有槽位")
@@ -68,11 +69,10 @@ def main(argv):
         f'X({s["name"]}, {SHAPES[s["in"]]}, {SHAPES[s["out"]]})' for s in slots
     )
 
-    # 各宿主的**文件名基准**（构建时再拼平台扩展名）
+    # 各宿主的**文件名基准**（构建时再拼平台扩展名；python 在 unix 上还会加 `.abi3`）
     file_defs = []
-    for host, _tpl, _d, pinned in HOSTS:
-        base = cap if pinned else f"{cap}.{host}"
-        file_defs.append(f'#define XPKG_FILE_{host.upper()} "{base}"')
+    for host, _tpl, _d, prefix in HOSTS:
+        file_defs.append(f'#define XPKG_FILE_{host.upper()} "{prefix}{cap}"')
 
     defs = f"""/* **自动生成** —— 别手改。
  * 改 {spec_path.name} 再重新生成：tools/gen_glue.py {spec_path.name} {outdir}
@@ -110,7 +110,7 @@ def main(argv):
 """
     (outdir / f"{cap}_defs.h").write_text(defs)
 
-    for host, tpl, defines, _pinned in HOSTS:
+    for host, tpl, defines, _prefix in HOSTS:
         body = f"""/* **自动生成** —— 别手改（见 {cap}_defs.h）
  * 宿主：{host}
  */

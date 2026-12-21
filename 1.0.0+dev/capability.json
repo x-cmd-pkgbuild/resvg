@@ -1,6 +1,16 @@
 {
-  "capability": "resvg",
-  "core": "resvg_core",
+  "name": "resvg",
+  "version": "1.0.0+dev",
+  "abi": 1,
+
+  "core": { "name": "x_resvg", "abi": 1 },
+
+  "upstream": {
+    "name": "resvg",
+    "version": "0.51.0",
+    "url": "https://github.com/linebender/resvg"
+  },
+
   "primary": "render_svg",
   "slots": [
     { "name": "render_svg", "in": "text", "out": "bytes" }

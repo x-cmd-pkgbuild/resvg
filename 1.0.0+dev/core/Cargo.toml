@@ -1,6 +1,6 @@
 [package]
-name = "resvg-core"
-version = "0.51.0"
+name = "x-resvg"
+version = "1.0.0+dev"
 edition = "2021"
 
 # **能力实现（薄壳）**：一份 cdylib，导出 xpkg 的 vtable + 描述符。
@@ -10,7 +10,7 @@ edition = "2021"
 #
 # —— core 零宿主依赖（不认识 bash / sqlite / lua …），但知道上游是谁。
 [lib]
-name = "resvg_core"
+name = "x_resvg"
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
