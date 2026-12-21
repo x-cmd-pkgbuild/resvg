@@ -1,0 +1,9 @@
+name: resvg
+desc:
+  cn: SVG 渲染器 —— 把 SVG 渲染成 PNG/PDF；Rust 核心 + 多宿主 shim（lua/python/node…）
+  en: SVG renderer — rasterizes SVG to PNG/PDF; a Rust core with shims for several hosts.
+homepage: https://github.com/linebender/resvg
+license: Apache-2.0 OR MIT
+bin:
+  - resvg
+  - usvg
