@@ -1,13 +1,17 @@
 # 构建产物（编出来的，不进仓）
-/0.51.0/out/
-/0.51.0/dist/
-/0.51.0/pkg/
-/0.51.0/core/target/
-/0.51.0/sourcecode/target/
+/1.0.0+dev/out/
+/1.0.0+dev/dist/
+/1.0.0+dev/pkg/
+/1.0.0+dev/core/target/
+/1.0.0+dev/sourcecode/target/
 
 # sqlite 只要头文件（sqlite3ext.h）—— 源码不进仓（8 MB）
-/0.51.0/deps/sqlite-amalgamation-3490200/*.c
-/0.51.0/deps/sqlite.zip
+/1.0.0+dev/deps/sqlite-amalgamation-3490200/*.c
+/1.0.0+dev/deps/sqlite.zip
 
 # 生成的胶水（宿主入口的模板展开）—— 由 tools/gen_glue.py 生成，不进仓
-/0.51.0/glue/
+/1.0.0+dev/glue/
+
+# 清单（由 matrix.sh 从编出来的产物生成 —— sha256 对不上就没意义，不进仓）
+/1.0.0+dev/meta.tt.json
+/1.0.0+dev/version.tt.json
