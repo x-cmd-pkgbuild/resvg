@@ -24,12 +24,16 @@ NAME="${3:-resvg}"
 # 包版本（duckdb 的 footer 要它）
 PKGVER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$HERE/capability.json")
 
+# core 用什么语言写（rust | zig）—— 见 mneme#18：core 的语言决定 overhead
+CORE_LANG="${CORE_LANG:-rust}"
+case "$CORE_LANG" in rust|zig|nostd) ;; *) echo "CORE_LANG 只能是 rust / zig / nostd"; exit 1 ;; esac
+
 # core 的名字（cargo 的规矩：unix 带 lib 前缀，Windows 不带）
 CORENAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["core"]["name"])' "$HERE/capability.json")
 case "$ZIGTARGET" in
-    *darwin*|*macos*) CORE_FILE="lib$CORENAME.dylib" ;;
-    *windows*)       CORE_FILE="$CORENAME.dll" ;;
-    *)               CORE_FILE="lib$CORENAME.so" ;;
+    *darwin*|*macos*) CORE_FILE="lib$CORENAME.dylib"; CORE_EXT=".dylib" ;;
+    *windows*)       CORE_FILE="$CORENAME.dll";     CORE_EXT=".dll" ;;
+    *)               CORE_FILE="lib$CORENAME.so";   CORE_EXT=".so" ;;
 esac
 IMAGE="${RUZI_IMAGE:-ghcr.io/sumimi-dev/ruzi}"
 PROJECT="${RUZI_PROJECT:-$HERE}"
@@ -97,8 +101,26 @@ DLFLAGS=""
 case "$ZIGTARGET" in *linux*) DLFLAGS="-ldl" ;; esac
 
 # —— core（能力实现：薄壳）——
-rustup target add "$TARGET" >/dev/null 2>&1 || true
-( cd core && cargo zigbuild --release --target "$TARGET" )
+# 两种语言都产出**同一个路径** /src/out/core<ext>（打包时再改成 lib/ 里的正式名字）
+case "$ZIGTARGET" in
+    *darwin*|*macos*) cext=".dylib" ;;
+    *windows*)       cext=".dll" ;;
+    *)               cext=".so" ;;
+esac
+if [ "$CORE_LANG" = zig ]; then
+    # Zig 版：没有运行时 ⇒ 体积小得多（见 mneme#18）
+    zig build-lib /src/core-zig/src/root.zig -dynamic -target "$ZIGTARGET" -lc \
+        -O ReleaseSmall --name "$CORENAME" -femit-bin="/src/out/core$cext"
+elif [ "$CORE_LANG" = nostd ]; then
+    # no_std 版：Rust 但去掉 std（自己写分配器 / dlopen / PNG 编码）
+    rustup target add "$TARGET" >/dev/null 2>&1 || true
+    ( cd core-nostd && cargo zigbuild --release --target "$TARGET" )
+    cp "/src/core-nostd/target/$TARGET/release/libx_resvg_nostd.so" "/src/out/core$cext"
+else
+    rustup target add "$TARGET" >/dev/null 2>&1 || true
+    ( cd core && cargo zigbuild --release --target "$TARGET" )
+    cp "/src/core/target/$TARGET/release/$CORE_FILE" "/src/out/core$cext"
+fi
 
 # —— 上游那份库（能力层要用它）——
 # crates/c-api 的 Cargo.toml 自带 crate-type = [cdylib, staticlib]
@@ -216,6 +238,6 @@ docker run --rm --platform "$DOCKER_PLATFORM" \
     -e TARGET="$TARGET" -e ZIGTARGET="$ZIGTARGET" -e NAME="$NAME" \
     -e SQLITE_INC="$SQLITE_INC" -e DUCKDB_INC="$DUCKDB_INC" \
     -e UPSTREAM_LIB="$UPSTREAM_LIB" -e DUCK_PLATFORM="$DUCK_PLATFORM" -e DUCK_VER="$DUCK_VER" \
-    -e PKGVER="$PKGVER" \
+    -e PKGVER="$PKGVER" -e CORE_LANG="$CORE_LANG" -e CORE_FILE="$CORE_FILE" -e CORENAME="$CORENAME" \
     -e NODE_VER="$NODE_VER" \
     "$IMAGE" sh /src/out/build-container.sh

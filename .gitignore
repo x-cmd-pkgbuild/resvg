@@ -3,6 +3,7 @@
 /1.0.0+dev/dist/
 /1.0.0+dev/pkg/
 /1.0.0+dev/core/target/
+/1.0.0+dev/core-nostd/target/
 /1.0.0+dev/sourcecode/target/
 
 # sqlite 只要头文件（sqlite3ext.h）—— 源码不进仓（8 MB）

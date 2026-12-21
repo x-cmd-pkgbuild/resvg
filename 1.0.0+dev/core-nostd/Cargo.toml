@@ -1,0 +1,21 @@
+[package]
+name = "x-resvg-nostd"
+version = "1.0.0+dev"
+edition = "2021"
+
+# **no_std 版的能力实现** —— 目的是量「语言的 floor」（见 mneme#18）：
+# std 那一版的地板是 129 KB(xz)；这里去掉 std ⇒ 只剩 alloc + 我们自己那点代码。
+[lib]
+name = "x_resvg_nostd"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# 不用 png（它拖来 flate2 ⇒ 要 std）：PNG 容器自己拼，zlib 用 stored 块（不压缩）
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
