@@ -7,3 +7,10 @@ license: Apache-2.0 OR MIT
 bin:
   - resvg
   - usvg
+install:
+  lib.lua: lib/lua/5.4
+  lib.python: lib/python3/site-packages
+  lib.node: lib/node
+  lib.shell: lib/x-cmd
+  lib.sqlite: lib/sqlite
+  lib.duckdb: lib/duckdb/extensions
