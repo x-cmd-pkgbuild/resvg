@@ -1,6 +1,6 @@
 {
   "name": "resvg",
-  "version": "1.0.0+dev",
+  "version": "1.0.0-dev",
   "abi": 1,
 
   "core": { "name": "x_resvg", "abi": 1 },

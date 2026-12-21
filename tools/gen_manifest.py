@@ -88,6 +88,7 @@ def main(argv):
     ap.add_argument("--dist-root", required=True)
     ap.add_argument("--platform", action="append", default=[],
                     help="<目录名>:<os>:<arch>:<build>")
+    ap.add_argument("--toolchain", help="构建时记下的工具链版本（out/toolchain.txt）")
     ap.add_argument("--out-meta", required=True)
     ap.add_argument("--out-version", required=True)
     args = ap.parse_args(argv[1:])
@@ -129,6 +130,13 @@ def main(argv):
                 "tree": tree,
             }
 
+    toolchain = {}
+    if args.toolchain and pathlib.Path(args.toolchain).is_file():
+        for line in pathlib.Path(args.toolchain).read_text().splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                toolchain[k] = v
+
     meta = {
         # —— x-cmd pkg 那部分（字段名沿用它）——
         "name": spec["name"],
@@ -149,7 +157,7 @@ def main(argv):
             "cn": "%{gh_url}/%{zipname}",
         },
         "path": PATH_KEYS,
-        "_build": "zig",
+        "_build": "0",
         "tree": "%{os}.%{arch}.%{_build}",
         "rule": {
             "/*": {"version": spec["version"]},
@@ -166,6 +174,7 @@ def main(argv):
             for host, (_abi, sym, opt) in HOST_ENTRY.items()
         },
         "artifacts": artifacts,
+        "toolchain": toolchain,
     }
 
     pathlib.Path(args.out_meta).write_text(

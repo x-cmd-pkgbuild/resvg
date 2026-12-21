@@ -1,11 +1,14 @@
-# resvg v1.0.0+dev
+# resvg v1.0.0-dev
 
 > **这不是上游的官方二进制。** 这是从 [linebender/resvg](https://github.com/linebender/resvg)
 > **v0.51.0 的源码**重编的 portable build（源码零改动）。
 > 上游的 release 由作者自己发布。
 
-**包版本从上游版本里独立出来了** —— `1.0.0+dev` 是我们自己的版本号（上游在包里记着：
-`0.51.0`）。`+dev` 是**变体后缀**：默认就是 `+dev`（全套），另有 `+slim`（一个自足的文件）。
+**包版本从上游版本里独立出来了** —— `1.0.0-dev` 是我们自己的版本号（上游在包里记着：
+`0.51.0`）。`-dev` 是**变体后缀**：默认就是 `-dev`（全套），另有 `-slim`（一个自足的文件）。
+
+**tree 名** = `<os>.<arch>.<_build>`，第三位用 `0`（就一种 build，不写变体名）：
+`darwin.arm64.0` / `darwin.x64.0` / `linux.arm64.0` / `linux.x64.0` / `win.x64.0`。
 
 ## 这一版改了什么
 
@@ -28,6 +31,13 @@
 - **上游那份库不改名**（社区习惯，别的扩展可能按名字依赖它）；
   **入口的 basename 不得等于上游那份库的 basename**，撞了给入口加前缀。
 - **core 改名** `libresvg_core.*` → `libx_resvg.*` —— 我们的是我们的，社区的是社区的。
+- **core 用 C 写**（原先是 Rust + std）—— 地板是**语言的运行时**，不是我们写的代码：
+  Rust+std 的 core 光 std 就 129 KB(xz)，C 只要 2.5 KB(xz)。我们这层（core + 六个入口）
+  从占 spinip 本体（378 KB）的 54% 降到 7%。四个实现都逐宿主验过（Rust+std / Rust+no_std /
+  Zig / C）。调研报告：`x-cmd-pkgbuild/mneme` issue #2。
+- **可复现 build** —— 镜像按 digest 钉死、node 头按版本钉死、Rust `--remap-path-prefix`、
+  `SOURCE_DATE_EPOCH` 固定 mtime、容器里 GNU tar（`--sort=name --owner=0 --group=0 --format=gnu`）。
+  自检：`sh test/repro.sh` ⇒ 连编两遍逐文件 sha256 一致 ✓
 - **入口怎么找到 core：相对位置，零环境变量** —— 自己旁边 → 一层层往上，
   每层试 `<这一层>/` 与 `<这一层>/lib/`。core 旁边就是上游那份库。
 - **bash + zsh 合成一份** —— 两者认同一个文件名 `resvg.so`，入口符号不冲突。

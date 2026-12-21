@@ -17,25 +17,34 @@
 set -eu
 
 HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+# **版本目录**（版本平铺）：sourcecode / capability.json / core 在里面；
+# shim / tools / deps / test 与版本无关 ⇒ 在仓根。
+XPKG_VERSION="${XPKG_VERSION:-1.0.0-dev}"
+VDIR="$HERE/$XPKG_VERSION"
+CORE_KIND="${CORE_KIND:-c}"
 TARGET="${1:?usage: build.sh <rust triple> <zig target> [name]}"
 ZIGTARGET="${2:?usage: build.sh <rust triple> <zig target> [name]}"
 NAME="${3:-resvg}"
 
 # 包版本（duckdb 的 footer 要它）
-PKGVER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$HERE/capability.json")
+PKGVER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$VDIR/capability.json")
 
 # core 用什么语言写（rust | zig）—— 见 mneme#18：core 的语言决定 overhead
 CORE_LANG="${CORE_LANG:-c}"
 case "$CORE_LANG" in c|rust|zig|nostd) ;; *) echo "CORE_LANG 只能是 c / rust / zig / nostd"; exit 1 ;; esac
 
 # core 的名字（cargo 的规矩：unix 带 lib 前缀，Windows 不带）
-CORENAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["core"]["name"])' "$HERE/capability.json")
+CORENAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["core"]["name"])' "$VDIR/capability.json")
 case "$ZIGTARGET" in
     *darwin*|*macos*) CORE_FILE="lib$CORENAME.dylib"; CORE_EXT=".dylib" ;;
     *windows*)       CORE_FILE="$CORENAME.dll";     CORE_EXT=".dll" ;;
     *)               CORE_FILE="lib$CORENAME.so";   CORE_EXT=".so" ;;
 esac
-IMAGE="${RUZI_IMAGE:-ghcr.io/sumimi-dev/ruzi}"
+# **可复现 build**：镜像按 digest 钉死（tag 是可变的）
+IMAGE="${RUZI_IMAGE:-ghcr.io/sumimi-dev/ruzi@sha256:53904915feac964b59b097ebaf8636583a9d09a4c34df3f11507742fa3fabaa0}"
+
+# **可复现 build**：产物里的 mtime 固定（SOURCE_DATE_EPOCH 语义，见 reproducible-build.md）
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1735689600}"   # 2025-01-01T00:00:00Z
 PROJECT="${RUZI_PROJECT:-$HERE}"
 
 # —— 容器内的路径（源码挂在 /src）——
@@ -71,9 +80,8 @@ case "$ZIGTARGET" in
     *)                  DUCK_PLATFORM="" ;;
 esac
 
-# node 的头文件（只要头）—— 版本在**宿主**侧算好
-NODE_VER=$(curl -sSL https://nodejs.org/dist/index.json 2>/dev/null \
-    | grep -o '"version":"v22\.[0-9]*\.[0-9]*"' | head -1 | cut -d'"' -f4 || true)
+# node 的头文件（只要头）—— **版本钉死**（可复现 build：不能取「最新的 v22」）
+NODE_VER="${NODE_VER:-v22.24.0}"
 
 # **按本机架构选镜像** —— 跑错架构会落到 qemu 模拟里，rustc 直接崩
 case "$(uname -m)" in
@@ -81,14 +89,14 @@ case "$(uname -m)" in
     *)            DOCKER_PLATFORM="linux/amd64" ;;
 esac
 
-mkdir -p "$HERE/out"
+mkdir -p "$VDIR/out"
 # 上游那份库与 core 的文件名（**写成头文件**，别用 -D 传字符串 —— 引号会穿两层 shell）
 # ⇒ runtime 每个目录只试**一个**名字，不用把 3 种后缀 × 2 种前缀都试一遍
-printf '#define XPKG_UPSTREAM_LIB_NAME "%s"\n' "$UPSTREAM_LIB" > "$HERE/out/xpkg_upstream.h"
-printf '#define XPKG_CORE_FILE_NAME "%s"\n' "$CORE_FILE" > "$HERE/out/xpkg_core.h"
+printf '#define XPKG_UPSTREAM_LIB_NAME "%s"\n' "$UPSTREAM_LIB" > "$VDIR/out/xpkg_upstream.h"
+printf '#define XPKG_CORE_FILE_NAME "%s"\n' "$CORE_FILE" > "$VDIR/out/xpkg_core.h"
 
 # —— 容器里跑的脚本（宿主写好再挂进去 ⇒ 没有引号地狱）——
-cat > "$HERE/out/build-container.sh" <<'CONTAINER_EOF'
+cat > "$VDIR/out/build-container.sh" <<'CONTAINER_EOF'
 #!/bin/sh
 set -eu
 cd /src
@@ -101,7 +109,7 @@ DLFLAGS=""
 case "$ZIGTARGET" in *linux*) DLFLAGS="-ldl" ;; esac
 
 # —— core（能力实现：薄壳）——
-# 两种语言都产出**同一个路径** /src/out/core<ext>（打包时再改成 lib/ 里的正式名字）
+# 两种语言都产出**同一个路径** /src/$XPKG_VERSION/out/core<ext>（打包时再改成 lib/ 里的正式名字）
 case "$ZIGTARGET" in
     *darwin*|*macos*) cext=".dylib" ;;
     *windows*)       cext=".dll" ;;
@@ -109,32 +117,34 @@ case "$ZIGTARGET" in
 esac
 if [ "$CORE_LANG" = zig ]; then
     # Zig 版：没有运行时 ⇒ 体积小得多（见 mneme#18）
-    zig build-lib /src/core-zig/src/root.zig -dynamic -target "$ZIGTARGET" -lc \
-        -O ReleaseSmall --name "$CORENAME" -femit-bin="/src/out/core$cext"
+    zig build-lib /src/$XPKG_VERSION/core/zig/src/root.zig -dynamic -target "$ZIGTARGET" -lc \
+        -O ReleaseSmall --name "$CORENAME" -femit-bin="/src/$XPKG_VERSION/out/core$cext"
 elif [ "$CORE_LANG" = c ]; then
     # C 版：没有运行时 ⇒ 体积小（见 mneme#18）
     # C 版是**默认**（mneme#18：C 与 Zig 体积一样，C 没有工具链要求）
     zig cc -shared -fPIC -Os -target "$ZIGTARGET" $UNDEF $DLFLAGS \
-        -I /src/shim -o "/src/out/core$cext" /src/core/src/core.c
+        -I /src/shim -o "/src/$XPKG_VERSION/out/core$cext" /src/$XPKG_VERSION/core/c/src/core.c
 elif [ "$CORE_LANG" = nostd ]; then
     # no_std 版：Rust 但去掉 std（自己写分配器 / dlopen / PNG 编码）
     rustup target add "$TARGET" >/dev/null 2>&1 || true
-    ( cd core-nostd && cargo zigbuild --release --target "$TARGET" )
-    cp "/src/core-nostd/target/$TARGET/release/libx_resvg_nostd.so" "/src/out/core$cext"
+    ( cd "$XPKG_VERSION/core/nostd" && RUSTFLAGS="--remap-path-prefix=/src/$XPKG_VERSION=/xpkg" \
+        cargo zigbuild --release --target "$TARGET" )
+    cp "/src/$XPKG_VERSION/core/nostd/target/$TARGET/release/libx_resvg_nostd.so" "/src/$XPKG_VERSION/out/core$cext"
 else
     rustup target add "$TARGET" >/dev/null 2>&1 || true
-    ( cd core-rust && cargo zigbuild --release --target "$TARGET" )
-    cp "/src/core/target/$TARGET/release/$CORE_FILE" "/src/out/core$cext"
+    ( cd "$XPKG_VERSION/core/rust" && RUSTFLAGS="--remap-path-prefix=/src/$XPKG_VERSION=/xpkg" \
+        cargo zigbuild --release --target "$TARGET" )
+    cp "/src/$XPKG_VERSION/core/rust/target/$TARGET/release/$CORE_FILE" "/src/$XPKG_VERSION/out/core$cext"
 fi
 
 # —— 上游那份库（能力层要用它）——
 # crates/c-api 的 Cargo.toml 自带 crate-type = [cdylib, staticlib]
 # ⇒ 不用改上游一个字节，直接编出 .so/.dylib/.dll
-( cd sourcecode && cargo zigbuild --release --target "$TARGET" -p resvg-capi )
+( cd "$XPKG_VERSION/sourcecode" && RUSTFLAGS="--remap-path-prefix=/src/$XPKG_VERSION=/xpkg" cargo zigbuild --release --target "$TARGET" -p resvg-capi )
 
 # —— CLI（上游自己的；usvg 也编，与上游 release 的产物集对齐）——
-( cd sourcecode && cargo zigbuild --release --target "$TARGET" -p resvg )
-( cd sourcecode && cargo zigbuild --release --target "$TARGET" -p usvg )
+( cd "$XPKG_VERSION/sourcecode" && RUSTFLAGS="--remap-path-prefix=/src/$XPKG_VERSION=/xpkg" cargo zigbuild --release --target "$TARGET" -p resvg )
+( cd "$XPKG_VERSION/sourcecode" && RUSTFLAGS="--remap-path-prefix=/src/$XPKG_VERSION=/xpkg" cargo zigbuild --release --target "$TARGET" -p usvg )
 
 # —— node 的头文件（只要头）——
 if [ -n "$NODE_VER" ]; then
@@ -162,15 +172,15 @@ fi
 # Windows 上 zsh 编不出来（弱符号过不了 PE）⇒ 那份只有 bash 段。
 #
 # sqlite 那份带 `x-` 前缀：它要上 loader 路径，名字不得与上游那份库撞。
-rm -rf /src/out/lib.shell /src/out/lib.sqlite /src/out/lib.duckdb \
-       /src/out/lib.python /src/out/lib.node /src/out/lib.lua
-mkdir -p /src/out
+rm -rf /src/$XPKG_VERSION/out/lib.shell /src/$XPKG_VERSION/out/lib.sqlite /src/$XPKG_VERSION/out/lib.duckdb \
+       /src/$XPKG_VERSION/out/lib.python /src/$XPKG_VERSION/out/lib.node /src/$XPKG_VERSION/out/lib.lua
+mkdir -p /src/$XPKG_VERSION/out
 for h in shell sqlite duckdb python node lua; do
     case "$h" in
         shell) key="BASH"; src="$NAME.bash.c" ;;
         *)     key=$(printf '%s' "$h" | tr 'a-z' 'A-Z'); src="$NAME.$h.c" ;;
     esac
-    base=$(grep -m1 "define XPKG_FILE_$key " "/src/glue/$NAME"_defs.h | tr -d '"' | awk '{print $NF}')
+    base=$(grep -m1 "define XPKG_FILE_$key " "/src/$XPKG_VERSION/glue/$NAME"_defs.h | tr -d '"' | awk '{print $NF}')
     [ -n "$base" ] || { echo "no XPKG_FILE_$key in defs"; exit 1; }
 
     # Windows 上不编 lua —— 未定义符号过不了 PE 链接
@@ -198,11 +208,11 @@ for h in shell sqlite duckdb python node lua; do
         *)  ext=".so" ;;   # lua
     esac
 
-    outdir="/src/out/lib.$h"
+    outdir="/src/$XPKG_VERSION/out/lib.$h"
     mkdir -p "$outdir"
 
     # 额外的头文件路径与宏
-    incs="-I /src/shim -I /src/glue -I /src/out"
+    incs="-I /src/shim -I /src/$XPKG_VERSION/glue -I /src/$XPKG_VERSION/out"
     defs=""
     case "$h" in
         sqlite) incs="$incs -I $SQLITE_INC" ;;
@@ -223,18 +233,26 @@ for h in shell sqlite duckdb python node lua; do
     # shellcheck disable=SC2086
     zig cc -shared -fPIC -Os -target "$ZIGTARGET" $UNDEF $DLFLAGS $defs \
         $incs -o "$outdir/$base$ext" \
-        "/src/glue/$src" /src/shim/runtime/xpkg_runtime.c
+        "/src/$XPKG_VERSION/glue/$src" /src/shim/runtime/xpkg_runtime.c
 done
 
 # —— duckdb 的 512 字节元数据尾 ——
 # （必须**链接完再追加**：事后重链会冲掉它；没有它 duckdb 直接拒载）
-DUCK_BASE=$(grep -m1 "define XPKG_FILE_DUCKDB " "/src/glue/$NAME"_defs.h | tr -d '"' | awk '{print $NF}')
-if [ -n "$DUCK_PLATFORM" ] && [ -f "/src/out/lib.duckdb/$DUCK_BASE.duckdb_extension" ]; then
-    sh /src/tools/add_meta.sh "/src/out/lib.duckdb/$DUCK_BASE.duckdb_extension" \
+DUCK_BASE=$(grep -m1 "define XPKG_FILE_DUCKDB " "/src/$XPKG_VERSION/glue/$NAME"_defs.h | tr -d '"' | awk '{print $NF}')
+if [ -n "$DUCK_PLATFORM" ] && [ -f "/src/$XPKG_VERSION/out/lib.duckdb/$DUCK_BASE.duckdb_extension" ]; then
+    sh /src/tools/add_meta.sh "/src/$XPKG_VERSION/out/lib.duckdb/$DUCK_BASE.duckdb_extension" \
         "$DUCK_PLATFORM" "$DUCK_VER" "$PKGVER" C_STRUCT
 fi
 
-find /src/out -type f | sort
+# 工具链版本（清单里写上 —— 可复现 build 的一部分）
+{
+    echo "rustc=$(rustc --version 2>/dev/null | head -1)"
+    echo "zig=$(zig version 2>/dev/null)"
+    echo "cargo=$(cargo --version 2>/dev/null)"
+    echo "node_headers=$NODE_VER"
+} > /src/$XPKG_VERSION/out/toolchain.txt
+
+find /src/$XPKG_VERSION/out -type f | sort
 CONTAINER_EOF
 
 docker run --rm --platform "$DOCKER_PLATFORM" \
@@ -243,6 +261,6 @@ docker run --rm --platform "$DOCKER_PLATFORM" \
     -e TARGET="$TARGET" -e ZIGTARGET="$ZIGTARGET" -e NAME="$NAME" \
     -e SQLITE_INC="$SQLITE_INC" -e DUCKDB_INC="$DUCKDB_INC" \
     -e UPSTREAM_LIB="$UPSTREAM_LIB" -e DUCK_PLATFORM="$DUCK_PLATFORM" -e DUCK_VER="$DUCK_VER" \
-    -e PKGVER="$PKGVER" -e CORE_LANG="$CORE_LANG" -e CORE_FILE="$CORE_FILE" -e CORENAME="$CORENAME" \
-    -e NODE_VER="$NODE_VER" \
-    "$IMAGE" sh /src/out/build-container.sh
+    -e PKGVER="$PKGVER" -e XPKG_VERSION="$XPKG_VERSION" -e CORE_LANG="$CORE_LANG" -e CORE_FILE="$CORE_FILE" -e CORENAME="$CORENAME" \
+    -e NODE_VER="$NODE_VER" -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
+    "$IMAGE" sh /src/$XPKG_VERSION/out/build-container.sh
