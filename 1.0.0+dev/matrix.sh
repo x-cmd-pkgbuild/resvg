@@ -36,9 +36,9 @@ echo "$TARGETS" | while IFS='|' read -r RT ZT NAME OS ARCH BUILD; do
 
     # core 与上游那份库的文件名（cargo 的规矩：unix 带 lib 前缀，Windows 不带）
     case "$ZT" in
-        *darwin*|*macos*) CORE="lib$CORENAME.dylib"; UPLIB="libresvg.dylib"; CLI="resvg"; USVG="usvg" ;;
-        *windows*)       CORE="$CORENAME.dll";      UPLIB="resvg.dll";    CLI="resvg.exe"; USVG="usvg.exe" ;;
-        *)               CORE="lib$CORENAME.so";    UPLIB="libresvg.so";  CLI="resvg"; USVG="usvg" ;;
+        *darwin*|*macos*) CORE="lib$CORENAME.dylib"; CEXT=".dylib"; UPLIB="libresvg.dylib"; CLI="resvg"; USVG="usvg" ;;
+        *windows*)       CORE="$CORENAME.dll";      CEXT=".dll";  UPLIB="resvg.dll";    CLI="resvg.exe"; USVG="usvg.exe" ;;
+        *)               CORE="lib$CORENAME.so";    CEXT=".so";   UPLIB="libresvg.so";  CLI="resvg"; USVG="usvg" ;;
     esac
 
     sh "$HERE/build.sh" "$RT" "$ZT" resvg >/dev/null 2>&1 || {
@@ -54,7 +54,7 @@ echo "$TARGETS" | while IFS='|' read -r RT ZT NAME OS ARCH BUILD; do
 
     # 实现层：上游那份库（社区的）+ 我们的能力实现（core）
     cp "$HERE/sourcecode/target/$RT/release/$UPLIB" "$D/lib/" 2>/dev/null || true
-    cp "$HERE/core/target/$RT/release/$CORE" "$D/lib/" 2>/dev/null || true
+    cp "$HERE/out/core$CEXT" "$D/lib/$CORE" 2>/dev/null || true
 
     # 头文件：上游的 C API（零改动）+ 我们的 xpkg ABI
     cp "$HERE/sourcecode/crates/c-api/resvg.h" "$D/include/resvg.h"
