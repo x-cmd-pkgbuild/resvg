@@ -23,6 +23,14 @@ NAME="${3:-resvg}"
 
 # 包版本（duckdb 的 footer 要它）
 PKGVER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$HERE/capability.json")
+
+# core 的名字（cargo 的规矩：unix 带 lib 前缀，Windows 不带）
+CORENAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["core"]["name"])' "$HERE/capability.json")
+case "$ZIGTARGET" in
+    *darwin*|*macos*) CORE_FILE="lib$CORENAME.dylib" ;;
+    *windows*)       CORE_FILE="$CORENAME.dll" ;;
+    *)               CORE_FILE="lib$CORENAME.so" ;;
+esac
 IMAGE="${RUZI_IMAGE:-ghcr.io/sumimi-dev/ruzi}"
 PROJECT="${RUZI_PROJECT:-$HERE}"
 
@@ -70,8 +78,10 @@ case "$(uname -m)" in
 esac
 
 mkdir -p "$HERE/out"
-# 上游那份库的文件名（**写成头文件**，别用 -D 传字符串 —— 引号会穿两层 shell）
+# 上游那份库与 core 的文件名（**写成头文件**，别用 -D 传字符串 —— 引号会穿两层 shell）
+# ⇒ runtime 每个目录只试**一个**名字，不用把 3 种后缀 × 2 种前缀都试一遍
 printf '#define XPKG_UPSTREAM_LIB_NAME "%s"\n' "$UPSTREAM_LIB" > "$HERE/out/xpkg_upstream.h"
+printf '#define XPKG_CORE_FILE_NAME "%s"\n' "$CORE_FILE" > "$HERE/out/xpkg_core.h"
 
 # —— 容器里跑的脚本（宿主写好再挂进去 ⇒ 没有引号地狱）——
 cat > "$HERE/out/build-container.sh" <<'CONTAINER_EOF'
@@ -180,8 +190,11 @@ for h in shell sqlite duckdb python node lua; do
     esac
 
     echo "   编 $h → $outdir/$base$ext"
+    # **-Os**：入口是薄胶水（热路径在 core 与上游那份库里），体积差别巨大 ——
+    # 实测同一个 sqlite 入口：linux -O2 45 KB → -Os 9 KB；windows 246 KB → 77 KB；
+    # macOS 52 → 51 KB（页对齐吃掉了）。
     # shellcheck disable=SC2086
-    zig cc -shared -fPIC -O2 -target "$ZIGTARGET" $UNDEF $DLFLAGS $defs \
+    zig cc -shared -fPIC -Os -target "$ZIGTARGET" $UNDEF $DLFLAGS $defs \
         $incs -o "$outdir/$base$ext" \
         "/src/glue/$src" /src/shim/runtime/xpkg_runtime.c
 done

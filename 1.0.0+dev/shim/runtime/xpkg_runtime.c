@@ -74,13 +74,35 @@ static int self_path(char *out, size_t n) {
  * 逃生口（正常不需要）：XPKG_CORE_PATH 直接指 core 的文件；XPKG_LIB_DIR 指实现目录。
  */
 
+/* core 的确切文件名（构建时给的：libx_resvg.dylib / libx_resvg.so / x_resvg.dll）
+ * —— 平台在编译期就定了，运行时不用把 3 种后缀 × 2 种前缀都试一遍。 */
+#if defined(__has_include)
+#  if __has_include("xpkg_core.h")
+#    include "xpkg_core.h"
+#  endif
+#endif
+
 static int try_dir(const char *dir, const char *base) {
+#ifdef XPKG_CORE_FILE_NAME
+    (void)base;
+    char cand[4096];
+    snprintf(cand, sizeof cand, "%s/%s", dir, XPKG_CORE_FILE_NAME);
+    if (xpkg_access(cand, R_OK) != 0) return -1;   /* 便宜的失败先走 access */
+    xpkg_handle_t h = XPKG_DLOPEN(cand);
+    if (h) {
+        g_lib = h;
+        snprintf(g_core_path, sizeof g_core_path, "%s", cand);
+        return 0;
+    }
+    return -1;
+#else
+    /* 兜底：没有构建时给的名字时，按平台后缀与两种前缀试 */
     static const char *exts[] = { ".so", ".dylib", ".dll" };
     for (size_t e = 0; e < sizeof exts / sizeof exts[0]; e++) {
-        /* 两种前缀都试：lib<base>.<ext>（cargo 的规矩）与 <base>.<ext> */
         for (int pfx = 0; pfx < 2; pfx++) {
             char cand[4096];
             snprintf(cand, sizeof cand, "%s/%s%s%s", dir, pfx ? "lib" : "", base, exts[e]);
+            if (xpkg_access(cand, R_OK) != 0) continue;
             xpkg_handle_t h = XPKG_DLOPEN(cand);
             if (h) {
                 g_lib = h;
@@ -90,6 +112,7 @@ static int try_dir(const char *dir, const char *base) {
         }
     }
     return -1;
+#endif
 }
 
 /* self 逐轮截短（自己 → 上一层 → 上两层），每层试 <dir> 与 <dir>/lib */
