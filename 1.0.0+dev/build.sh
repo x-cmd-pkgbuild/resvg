@@ -26,7 +26,7 @@ PKGVER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versio
 
 # core 用什么语言写（rust | zig）—— 见 mneme#18：core 的语言决定 overhead
 CORE_LANG="${CORE_LANG:-rust}"
-case "$CORE_LANG" in rust|zig|nostd) ;; *) echo "CORE_LANG 只能是 rust / zig / nostd"; exit 1 ;; esac
+case "$CORE_LANG" in rust|zig|nostd|c) ;; *) echo "CORE_LANG 只能是 rust / zig / nostd / c"; exit 1 ;; esac
 
 # core 的名字（cargo 的规矩：unix 带 lib 前缀，Windows 不带）
 CORENAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["core"]["name"])' "$HERE/capability.json")
@@ -111,6 +111,10 @@ if [ "$CORE_LANG" = zig ]; then
     # Zig 版：没有运行时 ⇒ 体积小得多（见 mneme#18）
     zig build-lib /src/core-zig/src/root.zig -dynamic -target "$ZIGTARGET" -lc \
         -O ReleaseSmall --name "$CORENAME" -femit-bin="/src/out/core$cext"
+elif [ "$CORE_LANG" = c ]; then
+    # C 版：没有运行时 ⇒ 体积小（见 mneme#18）
+    zig cc -shared -fPIC -Os -target "$ZIGTARGET" $UNDEF $DLFLAGS \
+        -I /src/shim -o "/src/out/core$cext" /src/core-c/src/core.c
 elif [ "$CORE_LANG" = nostd ]; then
     # no_std 版：Rust 但去掉 std（自己写分配器 / dlopen / PNG 编码）
     rustup target add "$TARGET" >/dev/null 2>&1 || true
