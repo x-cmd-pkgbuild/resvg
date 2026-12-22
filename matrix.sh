@@ -39,6 +39,14 @@ CORENAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["core
 
 goruzi_default_matrix | while IFS='|' read -r RT ZT NAME OS ARCH BUILD; do
     [ -n "$RT" ] || continue
+    # **只编某几个 tree**（CI 用：编一个平台要几分钟，不必全编）
+    #   XPKG_TREES="linux.x64.0 win.x64.0" sh matrix.sh
+    if [ -n "${XPKG_TREES:-}" ]; then
+        case " $XPKG_TREES " in
+            *" $NAME "*) ;;
+            *) continue ;;
+        esac
+    fi
     echo "==> $NAME ($RT)"
 
     # core 与上游那份库的文件名（cargo 的规矩：unix 带 lib 前缀，Windows 不带）
