@@ -40,11 +40,13 @@ case "$ZIGTARGET" in
     *windows*)       CORE_FILE="$CORENAME.dll";     CORE_EXT=".dll" ;;
     *)               CORE_FILE="lib$CORENAME.so";   CORE_EXT=".so" ;;
 esac
-# **可复现 build**：镜像按 digest 钉死（tag 是可变的）
-IMAGE="${RUZI_IMAGE:-ghcr.io/sumimi-dev/ruzi@sha256:53904915feac964b59b097ebaf8636583a9d09a4c34df3f11507742fa3fabaa0}"
-
-# **可复现 build**：产物里的 mtime 固定（SOURCE_DATE_EPOCH 语义，见 reproducible-build.md）
-SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1735689600}"   # 2025-01-01T00:00:00Z
+# —— 共享构建库（goruzi）：镜像 / epoch / 缓存卷的**单一出处** ——
+GORUZI="${GORUZI:-$HOME/.x-repo/github.com/goruzi/build}"
+[ -d "$GORUZI" ] || { echo "缺 goruzi/build（$GORUZI）—— clone 到那儿，或设 GORUZI"; exit 1; }
+# shellcheck source=/dev/null
+. "$GORUZI/lib/common.sh"
+IMAGE="$GORUZI_IMAGE"
+SOURCE_DATE_EPOCH="$GORUZI_EPOCH"
 PROJECT="${RUZI_PROJECT:-$HERE}"
 
 # —— 容器内的路径（源码挂在 /src）——
@@ -257,7 +259,7 @@ CONTAINER_EOF
 
 docker run --rm --platform "$DOCKER_PLATFORM" \
     -v "${PROJECT}:/src" -w /src \
-    -v resvg-cargo:/cargo -e CARGO_HOME=/cargo \
+    -v "$GORUZI_CARGO_VOLUME":/cargo -e CARGO_HOME=/cargo \
     -e TARGET="$TARGET" -e ZIGTARGET="$ZIGTARGET" -e NAME="$NAME" \
     -e SQLITE_INC="$SQLITE_INC" -e DUCKDB_INC="$DUCKDB_INC" \
     -e UPSTREAM_LIB="$UPSTREAM_LIB" -e DUCK_PLATFORM="$DUCK_PLATFORM" -e DUCK_VER="$DUCK_VER" \

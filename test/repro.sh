@@ -11,28 +11,30 @@ set -eu
 
 HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 ROOT="$(CDPATH= cd -- "$HERE/.." && pwd)"
+
+# 共享构建库（goruzi）
+GORUZI="${GORUZI:-$HOME/.x-repo/github.com/goruzi/build}"
+[ -d "$GORUZI" ] || { echo "缺 goruzi/build（$GORUZI）"; exit 1; }
+# shellcheck source=/dev/null
+. "$GORUZI/lib/common.sh"
+# shellcheck source=/dev/null
+. "$GORUZI/lib/package.sh"
 RT="${1:-aarch64-unknown-linux-gnu}"
 ZT="${2:-aarch64-linux-gnu}"
 XPKG_VERSION="${XPKG_VERSION:-1.0.0-dev}"
 
-hashes() {
-    # out/ 里所有文件（core + 各宿主入口 + 生成的头）⇒ 逐文件的 sha256
-    find "$ROOT/$XPKG_VERSION/out" -type f ! -name build-container.sh ! -name toolchain.txt \
-        | LC_ALL=C sort | while read -r f; do
-        printf '%s  %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "${f#"$ROOT/"}"
-    done
-}
+hashes() { goruzi_hash_dir "$ROOT/$XPKG_VERSION/out" "$1"; }
 
 echo "==> 编第一遍"
 # 先清掉上一个平台留下的产物（否则两遍的文件集不同 ⇒ 比的是「文件集」不是「内容」）
 rm -rf "$ROOT/$XPKG_VERSION/out/lib."* "$ROOT/$XPKG_VERSION/out/core."*
 sh "$ROOT/build.sh" "$RT" "$ZT" resvg >/dev/null
-hashes > /tmp/repro-a.txt
+hashes /tmp/repro-a.txt
 
 echo "==> 编第二遍"
 rm -rf "$ROOT/$XPKG_VERSION/out/lib."* "$ROOT/$XPKG_VERSION/out/core."*
 sh "$ROOT/build.sh" "$RT" "$ZT" resvg >/dev/null
-hashes > /tmp/repro-b.txt
+hashes /tmp/repro-b.txt
 
 echo "==> 比对"
 if diff -u /tmp/repro-a.txt /tmp/repro-b.txt; then

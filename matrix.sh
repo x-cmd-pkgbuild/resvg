@@ -19,22 +19,16 @@ cd "$HERE"
 XPKG_VERSION="${XPKG_VERSION:-1.0.0-dev}"
 VDIR="$HERE/$XPKG_VERSION"
 
-# **可复现 build**：镜像按 digest 钉死；产物 mtime 固定（与 build.sh 同一份）
-IMAGE="${RUZI_IMAGE:-ghcr.io/sumimi-dev/ruzi@sha256:53904915feac964b59b097ebaf8636583a9d09a4c34df3f11507742fa3fabaa0}"
-SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1735689600}"
-case "$(uname -m)" in
-    arm64|aarch64) DOCKER_PLATFORM="linux/arm64" ;;
-    *)            DOCKER_PLATFORM="linux/amd64" ;;
-esac
-
-# rust 三元组 | zig 目标 | 目录名（= x-cmd 的 tree 名）| os | arch | build
-TARGETS="
-aarch64-apple-darwin|aarch64-macos|darwin.arm64.0|darwin|arm64|0
-x86_64-apple-darwin|x86_64-macos|darwin.x64.0|darwin|x64|0
-aarch64-unknown-linux-gnu|aarch64-linux-gnu|linux.arm64.0|linux|arm64|0
-x86_64-unknown-linux-gnu|x86_64-linux-gnu|linux.x64.0|linux|x64|0
-x86_64-pc-windows-gnu|x86_64-windows-gnu|win.x64.0|win|x64|0
-"
+# —— 共享构建库（goruzi）：镜像 / epoch / 矩阵 / 打包 / 清单 ——
+GORUZI="${GORUZI:-$HOME/.x-repo/github.com/goruzi/build}"
+[ -d "$GORUZI" ] || { echo "缺 goruzi/build（$GORUZI）—— clone 到那儿，或设 GORUZI"; exit 1; }
+# shellcheck source=/dev/null
+. "$GORUZI/lib/common.sh"
+# shellcheck source=/dev/null
+. "$GORUZI/lib/package.sh"
+IMAGE="$GORUZI_IMAGE"
+SOURCE_DATE_EPOCH="$GORUZI_EPOCH"
+DOCKER_PLATFORM="$(goruzi_docker_platform)"
 
 # —— 胶水：**宿主入口是模板**，按能力描述生成（换能力时宿主那层不用改）——
 python3 tools/gen_glue.py "$VDIR/capability.json" "$VDIR/glue"
@@ -43,7 +37,7 @@ python3 tools/gen_glue.py "$VDIR/capability.json" "$VDIR/glue"
 CAPNAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$VDIR/capability.json")
 CORENAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["core"]["name"])' "$VDIR/capability.json")
 
-echo "$TARGETS" | while IFS='|' read -r RT ZT NAME OS ARCH BUILD; do
+goruzi_default_matrix | while IFS='|' read -r RT ZT NAME OS ARCH BUILD; do
     [ -n "$RT" ] || continue
     echo "==> $NAME ($RT)"
 
@@ -87,20 +81,15 @@ echo "$TARGETS" | while IFS='|' read -r RT ZT NAME OS ARCH BUILD; do
     # 包里的说明（跟产物一起发）
     cp "$HERE/README.md" "$D/README.md"
 
-    # 打包：每个平台一个 tar.xz（名字 = tree 名，x-cmd 的约定）
-    #
-    # **可复现**：在容器里用 GNU tar（macOS 的 bsdtar 没有 --sort / --mtime）⇒
-    # 成员顺序固定、mtime 固定（SOURCE_DATE_EPOCH）、uid/gid 归零、格式固定（gnu）
-    docker run --rm --platform "$DOCKER_PLATFORM" -v "$VDIR/dist:/d" "$IMAGE" sh -c \
-        "cd /d && tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 \
-            --numeric-owner --format=gnu -cJf $NAME.tar.xz $NAME"
+    # 打包：每个平台一个 tar.xz（名字 = tree 名）—— **确定性**（共享库做）
+    goruzi_package "$VDIR/dist" "$NAME"
 
     echo "--- $NAME"
     find "$D" -type f | sed "s|$D/||" | sort
 done
 
 # —— 清单（照 x-cmd pkg 那套格式 + xpkg 的字段）——
-python3 tools/gen_manifest.py \
+python3 "$GORUZI/tools/gen_manifest.py" \
     --spec "$VDIR/capability.json" --dist-root "$VDIR/dist" \
     --platform darwin.arm64.0:darwin:arm64:0 \
     --platform darwin.x64.0:darwin:x64:0 \
