@@ -114,4 +114,6 @@ jobs:
           tar xf "dist/$env:TREE.tar.xz" -C dist
       - name: 逐宿主
         shell: bash
+        env:
+          DUCKDB: ${{ runner.temp }}\duckdb.exe
         run: sh test/hosts.sh "dist/${TREE}"

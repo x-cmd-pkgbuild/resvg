@@ -42,6 +42,15 @@ esac
 SHELL_ENTRY="$D/lib.shell/resvg$SHELL_EXT"
 SQ_ENTRY="$D/lib.sqlite/x-resvg$SO"
 
+# MSYS 路径 → Windows 路径（给**原生程序**用：sqlite3 / node / duckdb 都不认 /d/a/…）
+winpath(){
+    if [ "$LIBPATH_VAR" = "PATH" ] && command -v cygpath >/dev/null 2>&1; then
+        cygpath -w "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
+
 # 把某个目录加进 loader 路径（Windows 是 PATH，平的；别的平台是自己的变量）
 with_lib(){   # 用法：with_lib <目录> <命令> [参数…]
     _d="$1"; shift
@@ -51,6 +60,9 @@ with_lib(){   # 用法：with_lib <目录> <命令> [参数…]
         env "$LIBPATH_VAR=$_d:${LIBPATH_VAR:-}" "$@"
     fi
 }
+
+# 失败时给点线索（压成一行，别刷屏）
+brief(){ printf '%s' "$1" | tr '\n' ' ' | cut -c1-300; }
 
 echo "== 命令行（上游自己的）=="
 CLI=""
@@ -70,16 +82,18 @@ echo "== bash（全路径 enable -f）=="
 if ! command -v bash >/dev/null 2>&1; then sk bash "没装 bash"
 elif [ ! -f "$SHELL_ENTRY" ]; then no bash "没有入口（$SHELL_ENTRY）"
 else
-    o=$(printf '%s\n' "$SVG" | bash -c "enable -f '$SHELL_ENTRY' resvg && resvg" 2>&1 | head -c 4 | od -An -tx1 | tr -d ' \n')
-    case "$o" in 89504e47) ok bash "PNG ✓";; *) no bash "输出 $o";; esac
+    out=$(printf '%s\n' "$SVG" | bash -c "enable -f '$SHELL_ENTRY' resvg && resvg" 2>&1)
+    o=$(printf '%s' "$out" | head -c 4 | od -An -tx1 | tr -d ' \n')
+    case "$o" in 89504e47) ok bash "PNG ✓";; *) no bash "$(brief "$out")";; esac
 fi
 
 echo "== zsh（shell 内设 module_path，按名 zmodload）=="
 if ! command -v zsh >/dev/null 2>&1; then sk zsh "没装 zsh"
 elif [ ! -f "$SHELL_ENTRY" ]; then no zsh "没有入口（$SHELL_ENTRY）"
 else
-    o=$(printf '%s\n' "$SVG" | zsh -c "module_path=('$D/lib.shell'); zmodload resvg; resvg" 2>&1 | head -c 4 | od -An -tx1 | tr -d ' \n')
-    case "$o" in 89504e47) ok zsh "PNG ✓";; *) no zsh "输出 $o";; esac
+    out=$(printf '%s\n' "$SVG" | zsh -c "module_path=('$D/lib.shell'); zmodload resvg; resvg" 2>&1)
+    o=$(printf '%s' "$out" | head -c 4 | od -An -tx1 | tr -d ' \n')
+    case "$o" in 89504e47) ok zsh "PNG ✓";; *) no zsh "$(brief "$out")";; esac
 fi
 
 echo "== python（PYTHONPATH，按名 import）=="
@@ -92,22 +106,24 @@ for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY="$c"; break;
 if [ -z "$PY" ]; then sk python "没装 python"
 elif [ -z "$PY_ENTRY" ]; then no python "没有入口（$D/lib.python/）"
 else
-    o=$(PYTHONPATH="$D/lib.python" "$PY" -c "
+    out=$(PYTHONPATH="$(winpath "$D/lib.python")" "$PY" -c "
 import resvg
 print(resvg.render_svg(b'''$SVG''')[:4].hex().upper())
-" 2>&1 | tail -1)
-    case "$o" in 89504E47) ok python "PNG ✓（$(basename "$PY_ENTRY")）";; *) no python "$o";; esac
+" 2>&1)
+    case "$out" in 89504E47*) ok python "PNG ✓（$(basename "$PY_ENTRY")）";;
+                  *) no python "$(brief "$out")";; esac
 fi
 
 echo "== node（NODE_PATH，按名 require）=="
 if ! command -v node >/dev/null 2>&1; then sk node "没装 node"
 elif [ ! -f "$D/lib.node/resvg.node" ]; then no node "没有入口（$D/lib.node/）"
 else
-    o=$(NODE_PATH="$D/lib.node" node -e "
+    out=$(NODE_PATH="$(winpath "$D/lib.node")" node -e "
 const r = require('resvg').render_svg(process.argv[1]);
 console.log((Buffer.isBuffer(r) ? 'buffer:' : 'notbuffer:') + Buffer.from(r).slice(0,4).toString('hex').toUpperCase());
-" "$SVG" 2>&1 | tail -1)
-    case "$o" in buffer:89504E47) ok node "PNG ✓（Buffer）";; *) no node "$o";; esac
+" "$SVG" 2>&1)
+    case "$out" in buffer:89504E47) ok node "PNG ✓（Buffer）";;
+                  *) no node "$(brief "$out")";; esac
 fi
 
 echo "== lua（package.cpath，按名 require）=="
@@ -115,8 +131,8 @@ if [ "$SO" = ".dll" ]; then sk lua "Windows 不编 lua 桥（未定义符号过�
 elif ! command -v lua >/dev/null 2>&1; then sk lua "没装 lua"
 elif [ ! -f "$D/lib.lua/resvg.so" ]; then no lua "没有入口（$D/lib.lua/）"
 else
-    o=$(lua -e "package.cpath = '$D/lib.lua/?.so'; local m = require('resvg'); local p = m.render_svg([[$SVG]]); local b = {string.byte(p,1,4)}; print(b[1]..','..b[2]..','..b[3]..','..b[4])" 2>&1 | head -2)
-    case "$o" in 137,80,78,71) ok lua "PNG ✓";; *) no lua "$o";; esac
+    out=$(lua -e "package.cpath = '$D/lib.lua/?.so'; local m = require('resvg'); local p = m.render_svg([[$SVG]]); local b = {string.byte(p,1,4)}; print(b[1]..','..b[2]..','..b[3]..','..b[4])" 2>&1)
+    case "$out" in 137,80,78,71) ok lua "PNG ✓";; *) no lua "$(brief "$out")";; esac
 fi
 
 echo "== duckdb（LOAD 全路径；2.0 起要 .duckdb_extension 与 -unsigned）=="
@@ -124,21 +140,27 @@ DUCK="${DUCKDB:-duckdb}"
 if ! command -v "$DUCK" >/dev/null 2>&1; then sk duckdb "没装 duckdb（DUCKDB=<路径> 可指定）"
 elif [ ! -f "$D/lib.duckdb/resvg.duckdb_extension" ]; then no duckdb "没有入口（$D/lib.duckdb/）"
 else
-    o=$("$DUCK" -no-agent -unsigned -noheader -list -c \
-        "LOAD '$D/lib.duckdb/resvg.duckdb_extension'; select hex(render_svg('$SVG'));" 2>&1 | tail -1 | cut -c1-8)
-    case "$o" in 89504E47*) ok duckdb "PNG ✓（$("$DUCK" --version 2>/dev/null | head -1)）";; *) no duckdb "$o";; esac
+    out=$("$DUCK" -no-agent -unsigned -noheader -list -c \
+        "LOAD '$(winpath "$D/lib.duckdb/resvg.duckdb_extension")'; select hex(render_svg('$SVG'));" 2>&1)
+    o=$(printf '%s' "$out" | tail -1 | cut -c1-8)
+    case "$o" in 89504E47*) ok duckdb "PNG ✓（$("$DUCK" --version 2>/dev/null | head -1)）";;
+                  *) no duckdb "$(brief "$out")";; esac
 fi
 
 echo "== sqlite（loader 路径，按名 .load x-resvg）=="
 if ! command -v sqlite3 >/dev/null 2>&1; then sk sqlite "没装 sqlite3"
 elif [ ! -f "$SQ_ENTRY" ]; then no sqlite "没有入口（$SQ_ENTRY）"
 else
-    o=$(printf ".load x-resvg\nselect hex(substr(render_svg('%s'),1,4));\n" "$SVG" \
-        | with_lib "$D/lib.sqlite" sqlite3 2>&1 | head -1)
-    case "$o" in 89504E47) ok sqlite "PNG ✓（按名 .load x-resvg）";; *) no sqlite "$o";; esac
+    out=$(printf ".load x-resvg\nselect hex(substr(render_svg('%s'),1,4));\n" "$SVG" \
+        | with_lib "$D/lib.sqlite" sqlite3 2>&1)
+    o=$(printf '%s' "$out" | head -1)
+    case "$o" in 89504E47) ok sqlite "PNG ✓（按名 .load x-resvg）";;
+                  *) no sqlite "$(brief "$out")";; esac
     # 全路径也要通（不经 loader 路径）
-    o=$(printf ".load '%s'\nselect hex(substr(render_svg('%s'),1,4));\n" "$SQ_ENTRY" "$SVG" | sqlite3 2>&1 | head -1)
-    case "$o" in 89504E47) ok sqlite "PNG ✓（全路径）";; *) no sqlite "全路径：$o";; esac
+    out=$(printf ".load '%s'\nselect hex(substr(render_svg('%s'),1,4));\n" "$(winpath "$SQ_ENTRY")" "$SVG" | sqlite3 2>&1)
+    o=$(printf '%s' "$out" | head -1)
+    case "$o" in 89504E47) ok sqlite "PNG ✓（全路径）";;
+                  *) no sqlite "全路径：$(brief "$out")";; esac
 fi
 
 echo
