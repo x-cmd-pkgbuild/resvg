@@ -83,6 +83,9 @@ jobs:
     name: macOS（逐宿主）
     runs-on: macos-latest
     needs: build
+    # **macOS runner 稀缺** ⇒ 常常排队很久还被取消 ⇒ 这一层**不阻塞**
+    # （本机 macOS 已经验过；linux 与 windows 才是门）
+    continue-on-error: true
     env:
       DUCK_ASSET: duckdb-cli-osx-universal.tar.gz
     steps:
