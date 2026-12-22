@@ -17,6 +17,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 同一个分支只留最新的一次跑（编一轮要十几分钟 ⇒ 别排队）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   RELEASE: v1.0.0-dev
   DUCKDB_VERSION: v2.0.1
