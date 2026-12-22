@@ -1,0 +1,109 @@
+name: 逐宿主验证
+
+# 验的是**下载就能力**：从 release 取产物 ⇒ 按各宿主的规矩按名加载 ⇒ 出 PNG。
+#
+# 为什么在 CI 上跑：本机只有 macOS；Windows 的按名加载、duckdb 的
+# `.duckdb_extension` 尾标、sqlite 在平 PATH 上的歧义 —— 都得在真机上验。
+#
+# duckdb **钉 2.0.1**：扩展的尾标格式（512 字节 footer + 平台串）是 2.0 的规矩。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  RELEASE: v1.0.0-dev
+  DUCKDB_VERSION: v2.0.1
+
+jobs:
+  linux:
+    name: linux x64（逐宿主）
+    runs-on: ubuntu-latest
+    env:
+      TREE: linux.x64.0
+      DUCKDB_CLI: duckdb_cli-linux-amd64.zip
+    steps:
+      - uses: actions/checkout@v4
+      - name: 装宿主
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh lua5.4 sqlite3 unzip xz-utils
+          sudo ln -sf /usr/bin/lua5.4 /usr/local/bin/lua
+          curl -fsSL -o /tmp/duckdb.zip \
+            "https://github.com/duckdb/duckdb/releases/download/${DUCKDB_VERSION}/${DUCKDB_CLI}"
+          unzip -q -o /tmp/duckdb.zip -d /tmp/duckdb
+          sudo install -m 0755 /tmp/duckdb/duckdb /usr/local/bin/duckdb
+      - name: 取产物
+        run: |
+          mkdir -p dist
+          curl -fsSL -o "dist/${TREE}.tar.xz" \
+            "https://github.com/x-cmd-pkgbuild/resvg/releases/download/${RELEASE}/${TREE}.tar.xz"
+          tar xf "dist/${TREE}.tar.xz" -C dist
+      - name: 逐宿主
+        run: sh test/hosts.sh "dist/${TREE}"
+
+  macos:
+    name: macOS arm64（逐宿主）
+    runs-on: macos-14
+    env:
+      TREE: darwin.arm64.0
+      DUCKDB_CLI: duckdb_cli-osx-arm64.zip
+    steps:
+      - uses: actions/checkout@v4
+      - name: 装宿主
+        run: |
+          brew install zsh lua sqlite
+          curl -fsSL -o /tmp/duckdb.zip \
+            "https://github.com/duckdb/duckdb/releases/download/${DUCKDB_VERSION}/${DUCKDB_CLI}"
+          unzip -q -o /tmp/duckdb.zip -d /tmp/duckdb
+          sudo install -m 0755 /tmp/duckdb/duckdb /usr/local/bin/duckdb
+      - name: 取产物
+        run: |
+          mkdir -p dist
+          curl -fsSL -o "dist/${TREE}.tar.xz" \
+            "https://github.com/x-cmd-pkgbuild/resvg/releases/download/${RELEASE}/${TREE}.tar.xz"
+          tar xf "dist/${TREE}.tar.xz" -C dist
+      - name: 逐宿主
+        run: sh test/hosts.sh "dist/${TREE}"
+
+  windows:
+    name: windows x64（逐宿主）
+    runs-on: windows-latest
+    env:
+      TREE: win.x64.0
+      DUCKDB_CLI: duckdb_cli-windows-amd64.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
+      - name: 装宿主
+        shell: pwsh
+        run: |
+          # zsh / lua：走 MSYS2（pacman）
+          choco install -y --no-progress msys2
+          & 'C:\tools\msys64\usr\bin\bash.exe' -lc "pacman -S --noconfirm zsh lua"
+          # sqlite3：官方命令行工具
+          curl.exe -fsSL -o $env:RUNNER_TEMP\sqlite.zip `
+            "https://www.sqlite.org/2024/sqlite-tools-win-x64-3450100.zip"
+          Expand-Archive -Force $env:RUNNER_TEMP\sqlite.zip -DestinationPath $env:RUNNER_TEMP\sqlite
+          Copy-Item "$env:RUNNER_TEMP\sqlite\sqlite3.exe" "$env:RUNNER_TEMP\sqlite3.exe"
+          # duckdb
+          curl.exe -fsSL -o $env:RUNNER_TEMP\duckdb.zip `
+            "https://github.com/duckdb/duckdb/releases/download/$env:DUCKDB_VERSION/$env:DUCKDB_CLI"
+          Expand-Archive -Force $env:RUNNER_TEMP\duckdb.zip -DestinationPath $env:RUNNER_TEMP\duckdb
+          Copy-Item "$env:RUNNER_TEMP\duckdb\duckdb.exe" "$env:RUNNER_TEMP\duckdb.exe"
+          # 加进 PATH（这一层 job 的环境）
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP"
+          Add-Content $env:GITHUB_PATH "C:\tools\msys64\usr\bin"
+      - name: 取产物
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          curl.exe -fsSL -o "dist/$env:TREE.tar.xz" `
+            "https://github.com/x-cmd-pkgbuild/resvg/releases/download/$env:RELEASE/$env:TREE.tar.xz"
+          tar xf "dist/$env:TREE.tar.xz" -C dist
+      - name: 逐宿主
+        shell: bash
+        run: sh test/hosts.sh "dist/${TREE}"

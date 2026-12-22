@@ -2,7 +2,7 @@
 # **逐个宿主验**（2026-12-21 定案的布局：各宿主独立目录、独立处理）。
 #
 # 用法：test/hosts.sh <dist 目录>
-#   例：test/hosts.sh dist/darwin.arm64.zig
+#   例：test/hosts.sh 1.0.0-dev/dist/darwin.arm64.0
 #
 # 布局：
 #   bin/resvg                       上游的 CLI
@@ -15,6 +15,8 @@
 # ⇒ 本脚本**不给 core 设任何环境变量**；下面那些 env 是**宿主自己的搜索路径**
 # （PYTHONPATH / NODE_PATH / module_path / loader 路径），不是给我们的。
 #
+# **三态**：✓ 过 · ✗ 不过 · – 跳过（宿主没装 ⇒ CI 上常见，不是失败）。
+#
 # 载荷：把一段 SVG 渲染成 PNG —— 验的是「输出是不是 PNG」（魔数 89504E47）。
 set -u
 
@@ -23,15 +25,32 @@ D="${1:?usage: hosts.sh <dist dir>}"
 D="$(cd "$D" && pwd)"
 
 SVG='<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>'
-PASS=0; FAIL=0
+PASS=0; FAIL=0; SKIP=0
 ok(){ printf "  ✓ %-8s %s\n" "$1" "$2"; PASS=$((PASS+1)); }
 no(){ printf "  ✗ %-8s %s\n" "$1" "$2"; FAIL=$((FAIL+1)); }
+sk(){ printf "  – %-8s %s\n" "$1" "$2"; SKIP=$((SKIP+1)); }
 
-# 平台后缀（入口的文件名）
-case "$(uname -s)" in
-    Darwin) SO=".dylib"; LIBPATH_VAR="DYLD_LIBRARY_PATH" ;;
-    *)      SO=".so";    LIBPATH_VAR="LD_LIBRARY_PATH" ;;
+# 平台后缀（入口的文件名）—— Windows 的 loader 路径是 PATH（平的），别的平台是各自的变量
+UNAME_S="$(uname -s)"
+case "$UNAME_S" in
+    Darwin)                SO=".dylib"; SHELL_EXT=".so";  LIBPATH_VAR="DYLD_LIBRARY_PATH" ;;
+    MINGW*|MSYS*|CYGWIN*)  SO=".dll";   SHELL_EXT=".dll"; LIBPATH_VAR="PATH" ;;
+    *)                     SO=".so";    SHELL_EXT=".so";  LIBPATH_VAR="LD_LIBRARY_PATH" ;;
 esac
+
+# 入口文件（按**平台的规矩**，不是能力名硬编）
+SHELL_ENTRY="$D/lib.shell/resvg$SHELL_EXT"
+SQ_ENTRY="$D/lib.sqlite/x-resvg$SO"
+
+# 把某个目录加进 loader 路径（Windows 是 PATH，平的；别的平台是自己的变量）
+with_lib(){   # 用法：with_lib <目录> <命令> [参数…]
+    _d="$1"; shift
+    if [ "$LIBPATH_VAR" = "PATH" ]; then
+        env "PATH=$_d:$PATH" "$@"
+    else
+        env "$LIBPATH_VAR=$_d:${LIBPATH_VAR:-}" "$@"
+    fi
+}
 
 echo "== 命令行（上游自己的）=="
 CLI=""
@@ -40,70 +59,88 @@ for f in "$D/bin/resvg" "$D/bin/resvg.exe"; do
 done
 if [ -n "$CLI" ]; then
     printf '%s' "$SVG" > /tmp/xpkg-t.svg
-    if "$CLI" /tmp/xpkg-t.svg /tmp/xpkg-t.png >/dev/null 2>&1 && [ -s /tmp/xpkg-t.png ]; then
+    # 上游那份库在 lib/ —— exe 要在 loader 路径上找得到它
+    if with_lib "$D/lib" "$CLI" /tmp/xpkg-t.svg /tmp/xpkg-t.png >/dev/null 2>&1 \
+       && [ -s /tmp/xpkg-t.png ]; then
         ok cli "PNG $(wc -c < /tmp/xpkg-t.png | tr -d ' ') 字节"
     else no cli "跑不出 PNG"; fi
 else no cli "没有 CLI"; fi
 
 echo "== bash（全路径 enable -f）=="
-if command -v bash >/dev/null 2>&1 && [ -f "$D/lib.shell/resvg.so" ]; then
-    o=$(printf '%s\n' "$SVG" | bash -c "enable -f '$D/lib.shell/resvg.so' resvg && resvg" 2>&1 | head -c 4 | od -An -tx1 | tr -d ' \n')
+if ! command -v bash >/dev/null 2>&1; then sk bash "没装 bash"
+elif [ ! -f "$SHELL_ENTRY" ]; then no bash "没有入口（$SHELL_ENTRY）"
+else
+    o=$(printf '%s\n' "$SVG" | bash -c "enable -f '$SHELL_ENTRY' resvg && resvg" 2>&1 | head -c 4 | od -An -tx1 | tr -d ' \n')
     case "$o" in 89504e47) ok bash "PNG ✓";; *) no bash "输出 $o";; esac
-else no bash "没 bash 或没有入口"; fi
+fi
 
 echo "== zsh（shell 内设 module_path，按名 zmodload）=="
-if command -v zsh >/dev/null 2>&1 && [ -f "$D/lib.shell/resvg.so" ]; then
+if ! command -v zsh >/dev/null 2>&1; then sk zsh "没装 zsh"
+elif [ ! -f "$SHELL_ENTRY" ]; then no zsh "没有入口（$SHELL_ENTRY）"
+else
     o=$(printf '%s\n' "$SVG" | zsh -c "module_path=('$D/lib.shell'); zmodload resvg; resvg" 2>&1 | head -c 4 | od -An -tx1 | tr -d ' \n')
     case "$o" in 89504e47) ok zsh "PNG ✓";; *) no zsh "输出 $o";; esac
-else no zsh "没 zsh 或没有入口"; fi
+fi
 
 echo "== python（PYTHONPATH，按名 import）=="
 PY_ENTRY=""
 for f in "$D/lib.python/resvg.abi3.so" "$D/lib.python/resvg.pyd" "$D/lib.python/resvg.so"; do
     [ -f "$f" ] && PY_ENTRY="$f" && break
 done
-if command -v python3 >/dev/null 2>&1 && [ -n "$PY_ENTRY" ]; then
-    o=$(PYTHONPATH="$D/lib.python" python3 -c "
+PY=""
+for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY="$c"; break; }; done
+if [ -z "$PY" ]; then sk python "没装 python"
+elif [ -z "$PY_ENTRY" ]; then no python "没有入口（$D/lib.python/）"
+else
+    o=$(PYTHONPATH="$D/lib.python" "$PY" -c "
 import resvg
 print(resvg.render_svg(b'''$SVG''')[:4].hex().upper())
 " 2>&1 | tail -1)
     case "$o" in 89504E47) ok python "PNG ✓（$(basename "$PY_ENTRY")）";; *) no python "$o";; esac
-else no python "没 python3 或没有入口"; fi
+fi
 
 echo "== node（NODE_PATH，按名 require）=="
-if command -v node >/dev/null 2>&1 && [ -f "$D/lib.node/resvg.node" ]; then
+if ! command -v node >/dev/null 2>&1; then sk node "没装 node"
+elif [ ! -f "$D/lib.node/resvg.node" ]; then no node "没有入口（$D/lib.node/）"
+else
     o=$(NODE_PATH="$D/lib.node" node -e "
 const r = require('resvg').render_svg(process.argv[1]);
 console.log((Buffer.isBuffer(r) ? 'buffer:' : 'notbuffer:') + Buffer.from(r).slice(0,4).toString('hex').toUpperCase());
 " "$SVG" 2>&1 | tail -1)
     case "$o" in buffer:89504E47) ok node "PNG ✓（Buffer）";; *) no node "$o";; esac
-else no node "没 node 或没有入口"; fi
+fi
 
 echo "== lua（package.cpath，按名 require）=="
-if command -v lua >/dev/null 2>&1 && [ -f "$D/lib.lua/resvg.so" ]; then
+if [ "$SO" = ".dll" ]; then sk lua "Windows 不编 lua 桥（未定义符号过不了 PE 链接）"
+elif ! command -v lua >/dev/null 2>&1; then sk lua "没装 lua"
+elif [ ! -f "$D/lib.lua/resvg.so" ]; then no lua "没有入口（$D/lib.lua/）"
+else
     o=$(lua -e "package.cpath = '$D/lib.lua/?.so'; local m = require('resvg'); local p = m.render_svg([[$SVG]]); local b = {string.byte(p,1,4)}; print(b[1]..','..b[2]..','..b[3]..','..b[4])" 2>&1 | head -2)
     case "$o" in 137,80,78,71) ok lua "PNG ✓";; *) no lua "$o";; esac
-else no lua "没 lua 或没有入口"; fi
+fi
 
 echo "== duckdb（LOAD 全路径；2.0 起要 .duckdb_extension 与 -unsigned）=="
 DUCK="${DUCKDB:-duckdb}"
-if command -v "$DUCK" >/dev/null 2>&1 && [ -f "$D/lib.duckdb/resvg.duckdb_extension" ]; then
+if ! command -v "$DUCK" >/dev/null 2>&1; then sk duckdb "没装 duckdb（DUCKDB=<路径> 可指定）"
+elif [ ! -f "$D/lib.duckdb/resvg.duckdb_extension" ]; then no duckdb "没有入口（$D/lib.duckdb/）"
+else
     o=$("$DUCK" -no-agent -unsigned -noheader -list -c \
         "LOAD '$D/lib.duckdb/resvg.duckdb_extension'; select hex(render_svg('$SVG'));" 2>&1 | tail -1 | cut -c1-8)
     case "$o" in 89504E47*) ok duckdb "PNG ✓（$("$DUCK" --version 2>/dev/null | head -1)）";; *) no duckdb "$o";; esac
-else no duckdb "没 duckdb（DUCKDB=<路径> 可指定）或没有入口"; fi
+fi
 
 echo "== sqlite（loader 路径，按名 .load x-resvg）=="
-SQ_ENTRY="$D/lib.sqlite/x-resvg$SO"
-if command -v sqlite3 >/dev/null 2>&1 && [ -f "$SQ_ENTRY" ]; then
+if ! command -v sqlite3 >/dev/null 2>&1; then sk sqlite "没装 sqlite3"
+elif [ ! -f "$SQ_ENTRY" ]; then no sqlite "没有入口（$SQ_ENTRY）"
+else
     o=$(printf ".load x-resvg\nselect hex(substr(render_svg('%s'),1,4));\n" "$SVG" \
-        | env "$LIBPATH_VAR=$D/lib.sqlite" sqlite3 2>&1 | head -1)
+        | with_lib "$D/lib.sqlite" sqlite3 2>&1 | head -1)
     case "$o" in 89504E47) ok sqlite "PNG ✓（按名 .load x-resvg）";; *) no sqlite "$o";; esac
     # 全路径也要通（不经 loader 路径）
     o=$(printf ".load '%s'\nselect hex(substr(render_svg('%s'),1,4));\n" "$SQ_ENTRY" "$SVG" | sqlite3 2>&1 | head -1)
     case "$o" in 89504E47) ok sqlite "PNG ✓（全路径）";; *) no sqlite "全路径：$o";; esac
-else no sqlite "没 sqlite3 或没有入口（${SQ_ENTRY}）"; fi
+fi
 
 echo
-echo "过 $PASS 个，败 $FAIL 个"
+echo "过 $PASS 个，败 $FAIL 个，跳过 $SKIP 个"
 [ "$FAIL" -eq 0 ]
