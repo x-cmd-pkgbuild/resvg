@@ -64,12 +64,17 @@ with_lib(){   # 用法：with_lib <目录> <命令> [参数…]
 # 失败时给点线索（压成一行，别刷屏）
 brief(){ printf '%s' "$1" | tr '\n' ' ' | cut -c1-300; }
 
+# runtime 的调试输出（XPKG_DEBUG=1）混在结果里 ⇒ 断言前先滤掉
+strip_debug(){ printf '%s' "$1" | grep -v '^xpkg: ' || true; }
+
 echo "== 命令行（上游自己的）=="
 CLI=""
 for f in "$D/bin/resvg" "$D/bin/resvg.exe"; do
     [ -f "$f" ] && CLI="$f" && break
 done
 if [ -n "$CLI" ]; then
+    # CI 下载的产物不带可执行位 ⇒ 先 chmod（本地构建出来的本来就有）
+    chmod +x "$CLI" 2>/dev/null || true
     printf '%s' "$SVG" > /tmp/xpkg-t.svg
     # 上游那份库在 lib/ —— exe 要在 loader 路径上找得到它
     if with_lib "$D/lib" "$CLI" /tmp/xpkg-t.svg /tmp/xpkg-t.png >/dev/null 2>&1 \
@@ -86,6 +91,7 @@ elif ! command -v bash >/dev/null 2>&1; then sk bash "没装 bash"
 elif [ ! -f "$SHELL_ENTRY" ]; then no bash "没有入口（$SHELL_ENTRY）"
 else
     out=$(printf '%s\n' "$SVG" | bash -c "enable -f '$SHELL_ENTRY' resvg && resvg" 2>&1)
+    out=$(strip_debug "$out")
     o=$(printf '%s' "$out" | head -c 4 | od -An -tx1 | tr -d ' \n')
     case "$o" in 89504e47) ok bash "PNG ✓";; *) no bash "$(brief "$out")";; esac
 fi
@@ -98,6 +104,7 @@ elif ! command -v zsh >/dev/null 2>&1; then sk zsh "没装 zsh"
 elif [ ! -f "$SHELL_ENTRY" ]; then no zsh "没有入口（$SHELL_ENTRY）"
 else
     out=$(printf '%s\n' "$SVG" | zsh -c "module_path=('$D/lib.shell'); zmodload resvg; resvg" 2>&1)
+    out=$(strip_debug "$out")
     o=$(printf '%s' "$out" | head -c 4 | od -An -tx1 | tr -d ' \n')
     case "$o" in 89504e47) ok zsh "PNG ✓";; *) no zsh "$(brief "$out")";; esac
 fi
@@ -116,6 +123,7 @@ else
 import resvg
 print(resvg.render_svg(b'''$SVG''')[:4].hex().upper())
 " 2>&1)
+    out=$(strip_debug "$out")
     case "$out" in 89504E47*) ok python "PNG ✓（$(basename "$PY_ENTRY")）";;
                   *) no python "$(brief "$out")";; esac
 fi
@@ -128,6 +136,7 @@ else
 const r = require('resvg').render_svg(process.argv[1]);
 console.log((Buffer.isBuffer(r) ? 'buffer:' : 'notbuffer:') + Buffer.from(r).slice(0,4).toString('hex').toUpperCase());
 " "$SVG" 2>&1)
+    out=$(strip_debug "$out")
     case "$out" in buffer:89504E47) ok node "PNG ✓（Buffer）";;
                   *) no node "$(brief "$out")";; esac
 fi
@@ -138,6 +147,7 @@ elif ! command -v lua >/dev/null 2>&1; then sk lua "没装 lua"
 elif [ ! -f "$D/lib.lua/resvg.so" ]; then no lua "没有入口（$D/lib.lua/）"
 else
     out=$(lua -e "package.cpath = '$D/lib.lua/?.so'; local m = require('resvg'); local p = m.render_svg([[$SVG]]); local b = {string.byte(p,1,4)}; print(b[1]..','..b[2]..','..b[3]..','..b[4])" 2>&1)
+    out=$(strip_debug "$out")
     case "$out" in 137,80,78,71) ok lua "PNG ✓";; *) no lua "$(brief "$out")";; esac
 fi
 
@@ -157,13 +167,13 @@ echo "== sqlite（loader 路径，按名 .load x-resvg）=="
 if ! command -v sqlite3 >/dev/null 2>&1; then sk sqlite "没装 sqlite3"
 elif [ ! -f "$SQ_ENTRY" ]; then no sqlite "没有入口（$SQ_ENTRY）"
 else
-    out=$(printf ".load x-resvg\nselect hex(substr(render_svg('%s'),1,4));\n" "$SVG" \
-        | with_lib "$D/lib.sqlite" sqlite3 2>&1)
+    out=$(strip_debug "$(printf ".load x-resvg\nselect hex(substr(render_svg('%s'),1,4));\n" "$SVG" \
+        | with_lib "$D/lib.sqlite" sqlite3 2>&1)")
     o=$(printf '%s' "$out" | head -1)
     case "$o" in 89504E47) ok sqlite "PNG ✓（按名 .load x-resvg）";;
                   *) no sqlite "$(brief "$out")";; esac
     # 全路径也要通（不经 loader 路径）
-    out=$(printf ".load '%s'\nselect hex(substr(render_svg('%s'),1,4));\n" "$(winpath "$SQ_ENTRY")" "$SVG" | sqlite3 2>&1)
+    out=$(strip_debug "$(printf ".load '%s'\nselect hex(substr(render_svg('%s'),1,4));\n" "$(winpath "$SQ_ENTRY")" "$SVG" | sqlite3 2>&1)")
     o=$(printf '%s' "$out" | head -1)
     case "$o" in 89504E47) ok sqlite "PNG ✓（全路径）";;
                   *) no sqlite "全路径：$(brief "$out")";; esac
