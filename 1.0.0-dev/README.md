@@ -71,7 +71,9 @@ CI（GitHub Actions，windows-latest / ubuntu / macOS）实测：
 bash 与 zsh（那时的 bash 带 dlopen）⇒ 位置留着，不删。
 
 **macOS 上 zsh 的后缀有两派**（实测）：系统的 zsh 只认 `resvg.so`，brew 的 zsh
-只认 `resvg.bundle` ⇒ 一个名字满足不了两种。
+只认 `resvg.bundle`（后缀是 zsh **编译期**定的 `DL_EXT`）⇒ **我们两个名字都放**
+（`lib.shell/resvg.so` 与 `lib.shell/resvg.bundle`，**硬链**：同一 inode ⇒ 磁盘一份、
+tar 里也一份）⇒ 两种 zsh 都能按名加载。
 
 ## 入口怎么找到 core
 

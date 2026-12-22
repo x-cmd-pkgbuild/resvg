@@ -86,6 +86,22 @@ goruzi_default_matrix | while IFS='|' read -r RT ZT NAME OS ARCH BUILD; do
         done
     done
 
+    # —— macOS：shell 那份**再放一个名字** ——
+    #
+    # zsh 找模块的后缀是**编译期定死**的（configure 的 DL_EXT）：
+    #   macOS 的系统 zsh 走默认 ⇒ `resvg.so`；Homebrew 的 zsh 显式传 DL_EXT=bundle ⇒ `resvg.bundle`
+    # ⇒ 一个名字满足不了两种 zsh。
+    #
+    # **硬链**（不是拷）：两个名字共享同一 inode ⇒ 磁盘一份、tar 里也一份
+    # （tar 记成 "link to resvg.so"，实测只多 28 字节）；解出来两个都是真文件 ⇒
+    # 消费者怎么落地都不会断。dyld 只看文件头、不在乎后缀 ⇒ 同一份内容改名即可。
+    case "$NAME" in
+        darwin.*)
+            if [ -f "$D/lib.shell/resvg.so" ]; then
+                ln -f "$D/lib.shell/resvg.so" "$D/lib.shell/resvg.bundle"
+            fi ;;
+    esac
+
     # 包里的说明（跟产物一起发）
     cp "$HERE/README.md" "$D/README.md"
 

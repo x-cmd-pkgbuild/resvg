@@ -101,13 +101,29 @@ echo "== zsh（shell 内设 module_path，按名 zmodload）=="
 if [ "$SO" = ".dll" ]; then
     # Windows 上那份入口只有 bash 段（zsh 的弱符号过不了 PE 链接）⇒ zsh 用不了
     sk zsh "Windows 的入口只有 bash 段（弱符号过不了 PE 链接）"
-elif ! command -v zsh >/dev/null 2>&1; then sk zsh "没装 zsh"
-elif [ ! -f "$SHELL_ENTRY" ]; then no zsh "没有入口（$SHELL_ENTRY）"
 else
-    out=$(printf '%s\n' "$SVG" | zsh -c "module_path=('$D/lib.shell'); zmodload resvg; resvg" 2>&1)
-    out=$(strip_debug "$out")
-    o=$(printf '%s' "$out" | head -c 4 | od -An -tx1 | tr -d ' \n')
-    case "$o" in 89504e47) ok zsh "PNG ✓";; *) no zsh "$(brief "$out")";; esac
+    # 入口：macOS 上**两个名字**（.so 给系统的 zsh，.bundle 给 brew 的 zsh）
+    have_shell=0
+    [ -f "$SHELL_ENTRY" ] && have_shell=1
+    [ -f "$D/lib.shell/resvg.bundle" ] && have_shell=1
+    if [ "$have_shell" -eq 0 ]; then
+        no zsh "没有入口（$SHELL_ENTRY）"
+    else
+        # **两种 zsh 都试**：它们要的模块后缀不同（编译期定的 DL_EXT）
+        seen=""
+        for zb in zsh /bin/zsh; do
+            zbin=$(command -v "$zb" 2>/dev/null) || continue
+            case " $seen " in *" $zbin "*) continue ;; esac
+            seen="$seen $zbin"
+            label="zsh"
+            [ "$zbin" != "$(command -v zsh)" ] && label="zsh($zbin)"
+            out=$(printf '%s\n' "$SVG" | "$zbin" -c "module_path=('$D/lib.shell'); zmodload resvg; resvg" 2>&1)
+            out=$(strip_debug "$out")
+            o=$(printf '%s' "$out" | head -c 4 | od -An -tx1 | tr -d ' \n')
+            case "$o" in 89504e47) ok "$label" "PNG ✓";; *) no "$label" "$(brief "$out")";; esac
+        done
+        [ -n "$seen" ] || sk zsh "没装 zsh"
+    fi
 fi
 
 echo "== python（PYTHONPATH，按名 import）=="
