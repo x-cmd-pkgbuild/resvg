@@ -67,6 +67,12 @@ CI（GitHub Actions，windows-latest / ubuntu / macOS）实测：
 ⇒ **Windows 上能用的是 python / node / sqlite / duckdb**；shell 那两个用不了
 （一个是我们不编，一个是宿主不支持）。
 
+**Windows 上那份 shell 入口仍然留着**（现在没人能用）—— 后面可能要自己编
+bash 与 zsh（那时的 bash 带 dlopen）⇒ 位置留着，不删。
+
+**macOS 上 zsh 的后缀有两派**（实测）：系统的 zsh 只认 `resvg.so`，brew 的 zsh
+只认 `resvg.bundle` ⇒ 一个名字满足不了两种。
+
 ## 入口怎么找到 core
 
 **靠相对位置，不靠环境变量。** 入口在 `lib.<宿主>/`、core 在 `lib/`：

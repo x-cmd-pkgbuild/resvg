@@ -165,19 +165,39 @@ else
 fi
 
 echo "== sqlite（loader 路径，按名 .load x-resvg）=="
-if ! command -v sqlite3 >/dev/null 2>&1; then sk sqlite "没装 sqlite3"
+if ! command -v sqlite3 >/dev/null 2>&1 && [ -z "$PY" ]; then sk sqlite "没装 sqlite3"
 elif [ ! -f "$SQ_ENTRY" ]; then no sqlite "没有入口（$SQ_ENTRY）"
 else
-    out=$(strip_debug "$(printf ".load x-resvg\nselect hex(substr(render_svg('%s'),1,4));\n" "$SVG" \
-        | with_lib "$D/lib.sqlite" sqlite3 2>&1)")
-    o=$(printf '%s' "$out" | head -1)
-    case "$o" in 89504E47) ok sqlite "PNG ✓（按名 .load x-resvg）";;
-                  *) no sqlite "$(brief "$out")";; esac
-    # 全路径也要通（不经 loader 路径）
-    out=$(strip_debug "$(printf ".load '%s'\nselect hex(substr(render_svg('%s'),1,4));\n" "$(winpath "$SQ_ENTRY")" "$SVG" | sqlite3 2>&1)")
-    o=$(printf '%s' "$out" | head -1)
-    case "$o" in 89504E47) ok sqlite "PNG ✓（全路径）";;
-                  *) no sqlite "全路径：$(brief "$out")";; esac
+    # **有些 sqlite3 没有 `.load`**（Apple 的系统 sqlite3 与 brew 的都关了
+    # load_extension）⇒ 那就用 python 的 sqlite3 模块验同一件事
+    if command -v sqlite3 >/dev/null 2>&1 \
+       && printf ".help load\n" | sqlite3 2>&1 | grep -q "load FILE"; then
+        out=$(strip_debug "$(printf ".load x-resvg\nselect hex(substr(render_svg('%s'),1,4));\n" "$SVG" \
+            | with_lib "$D/lib.sqlite" sqlite3 2>&1)")
+        o=$(printf '%s' "$out" | head -1)
+        case "$o" in 89504E47) ok sqlite "PNG ✓（按名 .load x-resvg）";;
+                      *) no sqlite "$(brief "$out")";; esac
+        # 全路径也要通（不经 loader 路径）
+        out=$(strip_debug "$(printf ".load '%s'\nselect hex(substr(render_svg('%s'),1,4));\n" "$(winpath "$SQ_ENTRY")" "$SVG" | sqlite3 2>&1)")
+        o=$(printf '%s' "$out" | head -1)
+        case "$o" in 89504E47) ok sqlite "PNG ✓（全路径）";;
+                      *) no sqlite "全路径：$(brief "$out")";; esac
+    elif [ -n "$PY" ]; then
+        out=$("$PY" - "$SQ_ENTRY" "$SVG" 2>&1 <<'PYEOF'
+import sqlite3, sys
+path, svg = sys.argv[1], sys.argv[2]
+c = sqlite3.connect(":memory:")
+c.enable_load_extension(True)
+c.load_extension(path)
+print(c.execute("select hex(substr(render_svg(?),1,4))", (svg,)).fetchone()[0])
+PYEOF
+)
+        out=$(strip_debug "$out")
+        case "$out" in 89504E47*) ok sqlite "PNG ✓（这个 sqlite3 没有 .load ⇒ 用 python 的 sqlite3 模块验）";;
+                      *) no sqlite "$(brief "$out")";; esac
+    else
+        sk sqlite "这个 sqlite3 没有 .load，也没有 python 可用"
+    fi
 fi
 
 echo
