@@ -65,7 +65,8 @@ with_lib(){   # 用法：with_lib <目录> <命令> [参数…]
 brief(){ printf '%s' "$1" | tr '\n' ' ' | cut -c1-300; }
 
 # runtime 的调试输出（XPKG_DEBUG=1）混在结果里 ⇒ 断言前先滤掉
-strip_debug(){ printf '%s' "$1" | grep -v '^xpkg: ' || true; }
+# （**-a**：结果可能是 PNG 二进制 ⇒ grep 默认会说「binary file matches」然后什么都不吐）
+strip_debug(){ printf '%s' "$1" | grep -a -v '^xpkg: ' || true; }
 
 echo "== 命令行（上游自己的）=="
 CLI=""
