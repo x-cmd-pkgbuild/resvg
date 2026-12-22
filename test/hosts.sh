@@ -79,7 +79,10 @@ if [ -n "$CLI" ]; then
 else no cli "没有 CLI"; fi
 
 echo "== bash（全路径 enable -f）=="
-if ! command -v bash >/dev/null 2>&1; then sk bash "没装 bash"
+if [ "$SO" = ".dll" ]; then
+    # MSYS/Git Bash 的 bash **没编 dlopen** ⇒ enable -f 用不了（宿主限制，不是我们的问题）
+    sk bash "这个 bash 没编 dlopen（MSYS/Git Bash 就是这样）"
+elif ! command -v bash >/dev/null 2>&1; then sk bash "没装 bash"
 elif [ ! -f "$SHELL_ENTRY" ]; then no bash "没有入口（$SHELL_ENTRY）"
 else
     out=$(printf '%s\n' "$SVG" | bash -c "enable -f '$SHELL_ENTRY' resvg && resvg" 2>&1)
@@ -88,7 +91,10 @@ else
 fi
 
 echo "== zsh（shell 内设 module_path，按名 zmodload）=="
-if ! command -v zsh >/dev/null 2>&1; then sk zsh "没装 zsh"
+if [ "$SO" = ".dll" ]; then
+    # Windows 上那份入口只有 bash 段（zsh 的弱符号过不了 PE 链接）⇒ zsh 用不了
+    sk zsh "Windows 的入口只有 bash 段（弱符号过不了 PE 链接）"
+elif ! command -v zsh >/dev/null 2>&1; then sk zsh "没装 zsh"
 elif [ ! -f "$SHELL_ENTRY" ]; then no zsh "没有入口（$SHELL_ENTRY）"
 else
     out=$(printf '%s\n' "$SVG" | zsh -c "module_path=('$D/lib.shell'); zmodload resvg; resvg" 2>&1)

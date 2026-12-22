@@ -116,4 +116,5 @@ jobs:
         shell: bash
         env:
           DUCKDB: ${{ runner.temp }}\duckdb.exe
+          XPKG_DEBUG: 1
         run: sh test/hosts.sh "dist/${TREE}"
