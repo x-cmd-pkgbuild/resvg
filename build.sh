@@ -41,6 +41,10 @@ case "$ZIGTARGET" in
     *)               CORE_FILE="lib$CORENAME.so";   CORE_EXT=".so" ;;
 esac
 # —— 共享构建库（goruzi）：镜像 / epoch / 缓存卷的**单一出处** ——
+# —— 共享件（xpkg）：ABI 头 / 通用 runtime / 宿主入口模板 / 胶水生成器 ——
+XPKG="${XPKG:-$HOME/.x-repo/github.com/x-cmd-pkgbuild/xpkg}"
+[ -d "$XPKG" ] || { echo "缺 x-cmd-pkgbuild/xpkg（$XPKG）—— clone 到那儿，或设 XPKG"; exit 1; }
+
 GORUZI="${GORUZI:-$HOME/.x-repo/github.com/goruzi/build}"
 [ -d "$GORUZI" ] || { echo "缺 goruzi/build（$GORUZI）—— clone 到那儿，或设 GORUZI"; exit 1; }
 # shellcheck source=/dev/null
@@ -125,7 +129,7 @@ elif [ "$CORE_LANG" = c ]; then
     # C 版：没有运行时 ⇒ 体积小（见 mneme#18）
     # C 版是**默认**（mneme#18：C 与 Zig 体积一样，C 没有工具链要求）
     zig cc -shared -fPIC -Os -target "$ZIGTARGET" $UNDEF $DLFLAGS \
-        -I /src/shim -o "/src/$XPKG_VERSION/out/core$cext" /src/$XPKG_VERSION/core/c/src/core.c
+        -I /xpkg/shim -o "/src/$XPKG_VERSION/out/core$cext" /src/$XPKG_VERSION/core/c/src/core.c
 elif [ "$CORE_LANG" = nostd ]; then
     # no_std 版：Rust 但去掉 std（自己写分配器 / dlopen / PNG 编码）
     rustup target add "$TARGET" >/dev/null 2>&1 || true
@@ -214,7 +218,7 @@ for h in shell sqlite duckdb python node lua; do
     mkdir -p "$outdir"
 
     # 额外的头文件路径与宏
-    incs="-I /src/shim -I /src/$XPKG_VERSION/glue -I /src/$XPKG_VERSION/out"
+    incs="-I /xpkg/shim -I /src/$XPKG_VERSION/glue -I /src/$XPKG_VERSION/out"
     defs=""
     case "$h" in
         sqlite) incs="$incs -I $SQLITE_INC" ;;
@@ -235,14 +239,14 @@ for h in shell sqlite duckdb python node lua; do
     # shellcheck disable=SC2086
     zig cc -shared -fPIC -Os -target "$ZIGTARGET" $UNDEF $DLFLAGS $defs \
         $incs -o "$outdir/$base$ext" \
-        "/src/$XPKG_VERSION/glue/$src" /src/shim/runtime/xpkg_runtime.c
+        "/src/$XPKG_VERSION/glue/$src" /xpkg/shim/runtime/xpkg_runtime.c
 done
 
 # —— duckdb 的 512 字节元数据尾 ——
 # （必须**链接完再追加**：事后重链会冲掉它；没有它 duckdb 直接拒载）
 DUCK_BASE=$(grep -m1 "define XPKG_FILE_DUCKDB " "/src/$XPKG_VERSION/glue/$NAME"_defs.h | tr -d '"' | awk '{print $NF}')
 if [ -n "$DUCK_PLATFORM" ] && [ -f "/src/$XPKG_VERSION/out/lib.duckdb/$DUCK_BASE.duckdb_extension" ]; then
-    sh /src/tools/add_meta.sh "/src/$XPKG_VERSION/out/lib.duckdb/$DUCK_BASE.duckdb_extension" \
+    sh /xpkg/tools/add_meta.sh "/src/$XPKG_VERSION/out/lib.duckdb/$DUCK_BASE.duckdb_extension" \
         "$DUCK_PLATFORM" "$DUCK_VER" "$PKGVER" C_STRUCT
 fi
 
@@ -259,6 +263,7 @@ CONTAINER_EOF
 
 docker run --rm --platform "$DOCKER_PLATFORM" \
     -v "${PROJECT}:/src" -w /src \
+    -v "${XPKG}:/xpkg:ro" \
     -v "$GORUZI_CARGO_VOLUME":/cargo -e CARGO_HOME=/cargo \
     -e TARGET="$TARGET" -e ZIGTARGET="$ZIGTARGET" -e NAME="$NAME" \
     -e SQLITE_INC="$SQLITE_INC" -e DUCKDB_INC="$DUCKDB_INC" \

@@ -19,6 +19,10 @@ cd "$HERE"
 XPKG_VERSION="${XPKG_VERSION:-1.0.0-dev}"
 VDIR="$HERE/$XPKG_VERSION"
 
+# —— 共享件（xpkg）：ABI 头 / 通用 runtime / 宿主入口模板 / 胶水生成器 ——
+XPKG="${XPKG:-$HOME/.x-repo/github.com/x-cmd-pkgbuild/xpkg}"
+[ -d "$XPKG" ] || { echo "缺 x-cmd-pkgbuild/xpkg（$XPKG）—— clone 到那儿，或设 XPKG"; exit 1; }
+
 # —— 共享构建库（goruzi）：镜像 / epoch / 矩阵 / 打包 / 清单 ——
 GORUZI="${GORUZI:-$HOME/.x-repo/github.com/goruzi/build}"
 [ -d "$GORUZI" ] || { echo "缺 goruzi/build（$GORUZI）—— clone 到那儿，或设 GORUZI"; exit 1; }
@@ -31,7 +35,7 @@ SOURCE_DATE_EPOCH="$GORUZI_EPOCH"
 DOCKER_PLATFORM="$(goruzi_docker_platform)"
 
 # —— 胶水：**宿主入口是模板**，按能力描述生成（换能力时宿主那层不用改）——
-python3 tools/gen_glue.py "$VDIR/capability.json" "$VDIR/glue"
+python3 "$XPKG/tools/gen_glue.py" "$VDIR/capability.json" "$VDIR/glue"
 
 # 能力名、core 的名字、包版本（都从 capability.json 读，别在脚本里写死）
 CAPNAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$VDIR/capability.json")
@@ -73,7 +77,7 @@ goruzi_default_matrix | while IFS='|' read -r RT ZT NAME OS ARCH BUILD; do
 
     # 头文件：上游的 C API（零改动）+ 我们的 xpkg ABI
     cp "$VDIR/sourcecode/crates/c-api/resvg.h" "$D/include/resvg.h"
-    cp "$HERE/shim/xpkg_core.h" "$D/include/xpkg.h"
+    cp "$XPKG/shim/xpkg_core.h" "$D/include/xpkg.h"
 
     # 每宿主一份入口（各自目录；文件名由 build.sh 按宿主与平台定）
     for h in shell sqlite duckdb python node lua; do

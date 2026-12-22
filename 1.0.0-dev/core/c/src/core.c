@@ -241,7 +241,12 @@ XPKG_EXPORT int xpkg_core_bind(const char *path) {
     return 0;
 }
 
-static int core_render_svg(const char *in, size_t in_len, char **out, size_t *out_len) {
+/* abi 2 的槽位签名：先参数（这个能力没有参数）后载荷 */
+static int core_render_svg(const xpkg_arg *args, uint32_t arg_count,
+                           const char *in, size_t in_len,
+                           char **out, size_t *out_len) {
+    (void)args;
+    (void)arg_count;
     resvg_options *opts;
     resvg_tree *tree = NULL;
     resvg_size size;
@@ -298,6 +303,8 @@ static xpkg_slot SLOTS[1] = {{
     core_render_svg,
     XPKG_SHAPE_TEXT,
     XPKG_SHAPE_BYTES,
+    NULL,          /* 参数表（这个能力没有参数） */
+    0,             /* 参数个数 */
 }};
 
 static int core_describe(xpkg_descriptor *out) {
