@@ -73,6 +73,7 @@ jobs:
           # **直连下载，不走 API** —— runner 的匿名 API 配额有限，会撞限流
           curl -fsSL -o "/tmp/$DUCK_ASSET" \
             "https://github.com/duckdb/duckdb/releases/download/$DUCKDB_VERSION/$DUCK_ASSET"
+          mkdir -p /tmp/duckdb
           tar xzf "/tmp/$DUCK_ASSET" -C /tmp/duckdb
           sudo install -m 0755 /tmp/duckdb/duckdb /usr/local/bin/duckdb
       - name: 逐宿主
@@ -103,6 +104,7 @@ jobs:
           # **直连下载，不走 API** —— runner 的匿名 API 配额有限，会撞限流
           curl -fsSL -o "/tmp/$DUCK_ASSET" \
             "https://github.com/duckdb/duckdb/releases/download/$DUCKDB_VERSION/$DUCK_ASSET"
+          mkdir -p /tmp/duckdb
           tar xzf "/tmp/$DUCK_ASSET" -C /tmp/duckdb
           sudo install -m 0755 /tmp/duckdb/duckdb /usr/local/bin/duckdb
       - name: 逐宿主
@@ -167,6 +169,7 @@ jobs:
           # **直连下载，不走 API** —— runner 的匿名 API 配额有限，会撞限流
           curl -fsSL -o "/tmp/$DUCK_ASSET" \
             "https://github.com/duckdb/duckdb/releases/download/$DUCKDB_VERSION/$DUCK_ASSET"
+          mkdir -p /tmp/duckdb
           tar xzf "/tmp/$DUCK_ASSET" -C /tmp/duckdb
           sudo install -m 0755 /tmp/duckdb/duckdb /usr/local/bin/duckdb
       - name: 取已发布的产物
