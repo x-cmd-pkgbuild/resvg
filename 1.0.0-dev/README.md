@@ -1,7 +1,7 @@
 # resvg —— SVG 渲染器（xpkg 能力包）
 
 **能力名** `resvg` · **槽位** `render_svg`（进：文本 · 出：字节）
-**包版本** `1.0.0+dev` · **上游**：linebender/resvg **v0.51.0**
+**包版本** `1.0.0-dev` · **上游**：linebender/resvg **v0.51.0**
 
 > **这不是上游的官方二进制。** 这是从 [linebender/resvg](https://github.com/linebender/resvg)
 > **v0.51.0 的源码**重编的 portable build（源码零改动，vendored 在仓里）。
@@ -49,6 +49,23 @@ lib.sqlite/x-resvg.<ext>        ┘
 | sqlite | `lib.sqlite/x-resvg.<ext>` | loader 路径（`LD_LIBRARY_PATH` / `DYLD_LIBRARY_PATH` / `PATH`） | `.load x-resvg` |
 
 上游自己的命令行照旧：`./bin/resvg input.svg output.png`。
+
+## 各平台各宿主，行不行
+
+CI（GitHub Actions，windows-latest / ubuntu / macOS）实测：
+
+| 宿主 | linux | macOS | Windows |
+|---|---|---|---|
+| bash | ✓ | ✓ | ✗ **宿主限制**：MSYS / Git Bash 的 bash 没编 dlopen ⇒ `enable -f` 用不了 |
+| zsh | ✓ | ✓ | ✗ 我们不编（zsh 的弱符号过不了 PE 链接）|
+| python | ✓ `resvg.abi3.so` | ✓ | ✓ `resvg.pyd` |
+| node | ✓ | ✓ | ✓ |
+| lua | ✓ | ✓ | ✗ 不编（未定义符号过不了 PE 链接）|
+| duckdb | ✓ | ✓ | ✓（全路径 `LOAD`；按名要配 `extension_directories`，还没验）|
+| sqlite | ✓ | ✓ | ✓（按名 `.load x-resvg`、全路径都通）|
+
+⇒ **Windows 上能用的是 python / node / sqlite / duckdb**；shell 那两个用不了
+（一个是我们不编，一个是宿主不支持）。
 
 ## 入口怎么找到 core
 
