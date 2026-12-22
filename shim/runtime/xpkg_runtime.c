@@ -82,11 +82,33 @@ static int self_path(char *out, size_t n) {
 #  endif
 #endif
 
+/* ——— 拼路径 ———
+ *
+ * **Windows 上有两个坑**（都在 CI 上撞过）：
+ * 1. **分隔符不能混**：Windows 认 '\'，也认 '/'，但**在 `\\?\` 扩展路径里不行**
+ *    —— `\\?\` 表示「不做规范化」，混进 '/' 就不是合法路径了
+ *    （node 用 `\\?\` 路径加载 .node ⇒ GetModuleFileName 记的就是它）。
+ * 2. **`\\?\` 前缀要去掉**：后面还要拼 ⇒ 去掉前缀、按 '\' 拼才可靠。
+ *
+ * 所以：Windows 一律用 '\' 拼并剥掉前缀；unix 一律用 '/'。
+ */
+static void join_path(char *out, size_t n, const char *dir, const char *name) {
+#if defined(_WIN32)
+    const char *d = dir;
+    if (strncmp(d, "\\\\?\\", 4) == 0) d += 4;                 /* 去掉扩展路径前缀 */
+    size_t len = strlen(d);
+    while (len > 0 && (d[len - 1] == '\\' || d[len - 1] == '/')) len--;  /* 去掉尾分隔符 */
+    snprintf(out, n, "%.*s\\%s", (int)len, d, name);
+#else
+    snprintf(out, n, "%s/%s", dir, name);
+#endif
+}
+
 static int try_dir(const char *dir, const char *base) {
 #ifdef XPKG_CORE_FILE_NAME
     (void)base;
     char cand[4096];
-    snprintf(cand, sizeof cand, "%s/%s", dir, XPKG_CORE_FILE_NAME);
+    join_path(cand, sizeof cand, dir, XPKG_CORE_FILE_NAME);
     if (xpkg_access(cand, R_OK) != 0) return -1;   /* 便宜的失败先走 access */
     xpkg_handle_t h = XPKG_DLOPEN(cand);
     if (h) {
@@ -101,7 +123,9 @@ static int try_dir(const char *dir, const char *base) {
     for (size_t e = 0; e < sizeof exts / sizeof exts[0]; e++) {
         for (int pfx = 0; pfx < 2; pfx++) {
             char cand[4096];
-            snprintf(cand, sizeof cand, "%s/%s%s%s", dir, pfx ? "lib" : "", base, exts[e]);
+            char nm[256];
+            snprintf(nm, sizeof nm, "%s%s%s", pfx ? "lib" : "", base, exts[e]);
+            join_path(cand, sizeof cand, dir, nm);
             if (xpkg_access(cand, R_OK) != 0) continue;
             xpkg_handle_t h = XPKG_DLOPEN(cand);
             if (h) {
@@ -128,7 +152,7 @@ static int try_ancestors(char *self, const char *base) {
         if (getenv("XPKG_DEBUG")) fprintf(stderr, "xpkg: 在 %s 里找 core\n", self);
         if (try_dir(self, base) == 0) return 0;
         char sub[4096];
-        snprintf(sub, sizeof sub, "%s/lib", self);
+        join_path(sub, sizeof sub, self, "lib");
         if (getenv("XPKG_DEBUG")) fprintf(stderr, "xpkg: 在 %s 里找 core\n", sub);
         if (try_dir(sub, base) == 0) return 0;
     }
@@ -190,7 +214,7 @@ static int try_upstream_in(const char *dir) {
     /* **只认构建时给的那个名字** —— 上游的库叫什么是上游的事，
      * 不能假设它一定是 lib<名>.so（有的项目就叫 <名>.so） */
     char cand[4096];
-    snprintf(cand, sizeof cand, "%s/%s", dir, XPKG_UPSTREAM_LIB_NAME);
+    join_path(cand, sizeof cand, dir, XPKG_UPSTREAM_LIB_NAME);
     if (xpkg_access(cand, R_OK) == 0) {
         snprintf(g_upstream_path, sizeof g_upstream_path, "%s", cand);
         return 0;
