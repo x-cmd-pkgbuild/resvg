@@ -21,13 +21,16 @@ resvg/
     ├── core/c/src/core.c  ← **导出层**：契约 = 导出的函数签名
     ├── targets/           ← **每个 target 一份文件**
     │   ├── lua_resvg.c    ← require("resvg")
-    │   ├── shell_resvg.c  ← bash + zsh 内建
-    │   └── sqlite_resvg.c ← .load resvg.so
+    │   ├── shell_resvg.c  ← bash + zsh 内建（同一份）
+    │   ├── sqlite_resvg.c ← .load resvg.so
+    │   └── duckdb_resvg.c ← resvg.duckdb_extension
     ├── test/              ← **每个 target 一份测试**
     │   ├── fixture/a.svg
     │   ├── lua_resvg.lua
     │   ├── shell_resvg.sh
+    │   ├── zsh_resvg.sh
     │   ├── sqlite_resvg.sql
+    │   ├── duckdb_resvg.sql
     │   └── run.sh
     ├── docs/resvg.md      ← 样例文档（AI 的参考）
     └── sourcecode/        ← 上游源码（vendored，零改动）
@@ -96,5 +99,5 @@ zig cc -shared -fPIC -O2 -target aarch64-macos -undefined dynamic_lookup \
 zig cc -shared -fPIC -O2 -target aarch64-macos -undefined dynamic_lookup \
     -I 1.0.0-dev/deps -o out/sqlite/resvg.so 1.0.0-dev/targets/sqlite_resvg.c
 
-sh 1.0.0-dev/test/run.sh      # 逐 target 跑
+sh 1.0.0-dev/test/run.sh      # 逐 target 跑（duckdb 需要 CLI：DUCKDB=/path/to/duckdb）
 ```

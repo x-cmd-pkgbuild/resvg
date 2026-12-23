@@ -11,6 +11,17 @@ LUA_CPATH="$VDIR/out/lua/?.so;;" lua test/lua_resvg.lua
 echo "== shell =="
 sh test/shell_resvg.sh
 
+echo "== zsh =="
+sh test/zsh_resvg.sh
+
+echo "== duckdb =="
+DUCK="${DUCKDB:-duckdb}"
+if command -v "$DUCK" >/dev/null 2>&1; then
+    "$DUCK" -unsigned -c "LOAD '$PWD/out/duckdb/resvg.duckdb_extension'; SELECT octet_length(resvg_render('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\"><rect width=\"20\" height=\"10\" fill=\"red\"/></svg>')) AS png_bytes;"
+else
+    echo "skip（没有 duckdb CLI）"
+fi
+
 echo "== sqlite =="
 python3 - "$VDIR" <<'PY'
 import sqlite3, sys, os
