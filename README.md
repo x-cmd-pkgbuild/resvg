@@ -23,7 +23,9 @@ resvg/
     │   ├── lua_resvg.c    ← require("resvg")
     │   ├── shell_resvg.c  ← bash + zsh 内建（同一份）
     │   ├── sqlite_resvg.c ← .load resvg.so
-    │   └── duckdb_resvg.c ← resvg.duckdb_extension
+    │   ├── duckdb_resvg.c ← resvg.duckdb_extension
+    │   ├── node_resvg.c   ← require("resvg")（node）
+    │   └── python_resvg.c ← import resvg
     ├── test/              ← **每个 target 一份测试**
     │   ├── fixture/a.svg
     │   ├── lua_resvg.lua
@@ -31,7 +33,11 @@ resvg/
     │   ├── zsh_resvg.sh
     │   ├── sqlite_resvg.sql
     │   ├── duckdb_resvg.sql
+    │   ├── node_resvg.js
+    │   ├── python_resvg.py
     │   └── run.sh
+    ├── bench/             ← **进程内 vs CLI** 的时间对照
+    │   ├── bench.lua · bench.sh · fixture.svg
     ├── docs/resvg.md      ← 样例文档（AI 的参考）
     └── sourcecode/        ← 上游源码（vendored，零改动）
 ```
@@ -69,6 +75,21 @@ SELECT resvg_render_dpi('<svg …/>', 144);
 ```
 
 实测：`select resvg_render(…)` ⇒ 878 字节 blob，前四字节 `89 50 4e 47`。
+
+## 性能：进程内 vs CLI（本机 macOS 实测）
+
+渲染一次 20×10 的 SVG（50 次）：
+
+| | 每次 |
+|---|---|
+| **进程内**（Lua → 导出层） | **0.09 ms** |
+| **CLI**（上游自己的 `resvg` 二进制） | **5.6 ms** |
+
+⇒ 进程内 **60×**；CLI 那 5.5 ms 是**起进程 + 动态链接 + 退出**的固定开销。
+
+```sh
+sh 1.0.0-dev/bench/bench.sh /path/to/resvg 50
+```
 
 ## 契约（导出层导出的函数）
 

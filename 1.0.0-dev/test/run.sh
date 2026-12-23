@@ -22,6 +22,20 @@ else
     echo "skip（没有 duckdb CLI）"
 fi
 
+echo "== node =="
+if command -v node >/dev/null 2>&1 && [ -f "$VDIR/out/node/resvg.node" ]; then
+    node test/node_resvg.js "$VDIR/out/node/resvg.node" "$VDIR/test/fixture/a.svg"
+else
+    echo "skip（没有 node 或没编 node target）"
+fi
+
+echo "== python =="
+if [ -f "$VDIR/out/python/resvg.so" ]; then
+    PYTHONPATH="$VDIR/out/python" python3 test/python_resvg.py "$VDIR/test/fixture/a.svg"
+else
+    echo "skip（没编 python target）"
+fi
+
 echo "== sqlite =="
 python3 - "$VDIR" <<'PY'
 import sqlite3, sys, os
