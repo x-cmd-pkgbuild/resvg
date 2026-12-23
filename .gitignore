@@ -18,3 +18,5 @@
 # 清单（由 matrix.sh 从编出来的产物生成 —— sha256 对不上就没意义，不进仓）
 /1.0.0-dev/meta.tt.json
 /1.0.0-dev/version.tt.json
+/1.0.0-dev/deps/
+/1.0.0-dev/out/
